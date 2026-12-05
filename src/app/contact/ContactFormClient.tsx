@@ -1,10 +1,15 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
 import Link from 'next/link'
 import { Send, CheckCircle2, AlertCircle, ShieldCheck } from 'lucide-react'
+import type { PublicLang } from '@/lib/i18n/public-copy'
 
-export function ContactFormClient() {
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+export function ContactFormClient({ lang = 'ro' }: { lang?: PublicLang }) {
+  const isEn = lang === 'en'
+  const submittingRef = useRef(false)
   const [formData, setFormData] = useState({
     name: '',
     email: '',
@@ -21,32 +26,56 @@ export function ContactFormClient() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (submittingRef.current || loading) return
+    submittingRef.current = true
     setLoading(true)
     setError(null)
 
-    // Honeypot check
-    if (formData.honeypot) {
-      setSubmitted(true)
-      setLoading(false)
-      return
-    }
-
-    if (!formData.name.trim()) {
-      setError('Vă rugăm să introduceți numele complet.')
-      setLoading(false)
-      return
-    }
-
-    if (!formData.email.trim() && !formData.phone.trim()) {
-      setError('Vă rugăm să introduceți cel puțin o adresă de email sau un număr de telefon.')
-      setLoading(false)
-      return
-    }
-
     try {
+      // Honeypot check
+      if (formData.honeypot) {
+        setSubmitted(true)
+        return
+      }
+
+      if (!formData.name.trim()) {
+        setError(isEn ? 'Please enter your full name.' : 'Vă rugăm să introduceți numele complet.')
+        return
+      }
+
+      const trimmedEmail = formData.email.trim()
+      const trimmedPhone = formData.phone.trim()
+
+      if (!trimmedEmail && !trimmedPhone) {
+        setError(
+          isEn
+            ? 'Please provide at least an email address or a phone number.'
+            : 'Vă rugăm să introduceți cel puțin o adresă de email sau un număr de telefon.'
+        )
+        return
+      }
+
+      if (trimmedEmail && !EMAIL_REGEX.test(trimmedEmail)) {
+        setError(
+          isEn
+            ? 'Please enter a valid email address.'
+            : 'Vă rugăm să introduceți o adresă de email validă.'
+        )
+        return
+      }
+
+      if (!formData.message.trim()) {
+        setError(
+          isEn
+            ? 'Please enter details about your inquiry.'
+            : 'Vă rugăm să introduceți detaliile solicitării.'
+        )
+        return
+      }
+
       const marketingTag = formData.marketing_consent ? ' [Marketing Consent: OPT-IN]' : ' [Marketing Consent: NONE]'
       const payloadMessage = `[Service Interest: ${formData.service_type.replace(/_/g, ' ').toUpperCase()}]${marketingTag} ${formData.message.trim()}`
-      
+
       const vIntel = typeof window !== 'undefined' ? window.__CV_VISITOR_INTELLIGENCE__ : null
 
       const res = await fetch('/api/leads', {
@@ -54,8 +83,8 @@ export function ContactFormClient() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: formData.name.trim(),
-          email: formData.email.trim() || null,
-          phone: formData.phone.trim() || null,
+          email: trimmedEmail || null,
+          phone: trimmedPhone || null,
           message: payloadMessage,
           honeypot: formData.honeypot,
           visitor_id: vIntel?.visitorId || null,
@@ -67,16 +96,28 @@ export function ContactFormClient() {
         }),
       })
 
-      const data = await res.json()
+      const data = await res.json().catch(() => ({}))
 
       if (!res.ok) {
-        throw new Error(data.error || 'A apărut o eroare la transmiterea mesajului. Vă rugăm să reîncercați.')
+        throw new Error(
+          data.error ||
+            (isEn
+              ? 'An error occurred while sending your inquiry. Please try again.'
+              : 'A apărut o eroare la trimiterea solicitării. Te rugăm să încerci din nou.')
+        )
       }
 
       setSubmitted(true)
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'A apărut o problemă temporară de comunicare.')
+      setError(
+        err instanceof Error
+          ? err.message
+          : isEn
+            ? 'A temporary communication error occurred.'
+            : 'A apărut o problemă temporară de comunicare.'
+      )
     } finally {
+      submittingRef.current = false
       setLoading(false)
     }
   }
@@ -88,10 +129,18 @@ export function ContactFormClient() {
           <CheckCircle2 className="w-8 h-8" />
         </div>
         <h3 className="font-serif text-2xl sm:text-3xl font-bold">
-          Solicitarea a Fost Transmisă cu Succes
+          {isEn ? 'Inquiry Submitted Successfully' : 'Solicitarea a Fost Transmisă cu Succes'}
         </h3>
         <p className="text-sm text-slate-400 max-w-md mx-auto leading-relaxed">
-          Vă mulțumim, <span className="text-white font-semibold">{formData.name}</span>. Solicitarea dumneavoastră a fost înregistrată în siguranță. Vă vom contacta în cel mai scurt timp pentru a discuta detaliile.
+          {isEn ? (
+            <>
+              Thank you, <span className="text-white font-semibold">{formData.name}</span>. Your inquiry has been securely registered. We will contact you shortly to discuss the details.
+            </>
+          ) : (
+            <>
+              Vă mulțumim, <span className="text-white font-semibold">{formData.name}</span>. Solicitarea dumneavoastră a fost înregistrată în siguranță. Vă vom contacta în cel mai scurt timp pentru a discuta detaliile.
+            </>
+          )}
         </p>
         <div className="pt-4">
           <button
@@ -109,7 +158,7 @@ export function ContactFormClient() {
             }}
             className="px-6 py-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-semibold uppercase tracking-wider transition cursor-pointer"
           >
-            Trimite o Nouă Solicitare
+            {isEn ? 'Send Another Inquiry' : 'Trimite o Nouă Solicitare'}
           </button>
         </div>
       </div>
@@ -255,7 +304,15 @@ export function ContactFormClient() {
           className="w-full inline-flex items-center justify-center gap-2 px-8 py-3.5 bg-slate-950 text-white rounded-xl text-xs font-semibold uppercase tracking-wider hover:bg-slate-800 transition disabled:opacity-50 shadow-xs cursor-pointer"
         >
           <Send className="w-4 h-4" />
-          <span>{loading ? 'Se transmite solicitarea...' : 'Transmite Solicitarea Confidențială'}</span>
+          <span>
+            {loading
+              ? isEn
+                ? 'Sending inquiry...'
+                : 'Se transmite solicitarea...'
+              : isEn
+                ? 'Submit Confidential Inquiry'
+                : 'Transmite Solicitarea Confidențială'}
+          </span>
         </button>
       </div>
     </form>

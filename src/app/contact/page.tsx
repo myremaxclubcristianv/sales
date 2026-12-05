@@ -1,6 +1,7 @@
 import { PublicLayout } from '@/components/layout/public/PublicLayout'
 import { ContactFormClient } from './ContactFormClient'
 import { SITE_CONFIG } from '@/lib/config/site'
+import { getServerPublicLang } from '@/lib/i18n/server-lang'
 import { MapPin, Phone, Mail, Globe, MessageSquare, ShieldCheck, ArrowUpRight, FileText } from 'lucide-react'
 import type { Metadata } from 'next'
 
@@ -9,9 +10,10 @@ export const metadata: Metadata = {
   description: `Direct advisory engagement with ${SITE_CONFIG.name} for luxury real estate acquisitions, property sales, insurance asset protection, and capital structuring.`,
 }
 
-export default function ContactPage() {
+export default async function ContactPage() {
+  const lang = await getServerPublicLang()
   return (
-    <PublicLayout>
+    <PublicLayout lang={lang}>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16 space-y-16">
         {/* Header */}
         <div className="max-w-3xl space-y-4">
@@ -40,7 +42,7 @@ export default function ContactPage() {
                 </p>
               </div>
 
-              <ContactFormClient />
+              <ContactFormClient lang={lang} />
             </div>
 
             {/* Direct Public Fast-Track Forms */}

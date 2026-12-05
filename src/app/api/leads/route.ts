@@ -1,12 +1,48 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { checkRateLimit } from '@/lib/utils/rate-limit'
-import { notifyNewLeadTelegram } from '@/lib/telegram/telegram'
+import { notifyNewLeadTelegram, type TelegramSendResult } from '@/lib/telegram/telegram'
 import { NextResponse } from 'next/server'
+
+const ALLOWED_LEAD_SOURCES = new Set([
+  'website',
+  'whatsapp',
+  'telegram',
+  'instagram',
+  'facebook',
+  'referral',
+  'phone',
+  'email',
+  'property',
+  'campaign',
+  'other',
+])
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+function normalizeLeadSource(rawSource: unknown, fallback: 'website' | 'property'): string {
+  if (typeof rawSource !== 'string') return fallback
+  const normalized = rawSource.trim().toLowerCase()
+  if (!normalized) return fallback
+  if (ALLOWED_LEAD_SOURCES.has(normalized)) return normalized
+  if (normalized.includes('whatsapp')) return 'whatsapp'
+  if (normalized.includes('telegram')) return 'telegram'
+  if (normalized.includes('instagram')) return 'instagram'
+  if (normalized.includes('facebook')) return 'facebook'
+  if (normalized.includes('referral')) return 'referral'
+  if (normalized.includes('campaign') || normalized.includes('utm') || normalized.includes('cpc')) {
+    return 'campaign'
+  }
+  return fallback
+}
 
 export async function POST(request: Request) {
   try {
     // Rate limit check: max 10 requests per minute per IP
-    const clientIp = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'anonymous'
+    const clientIp =
+      request.headers.get('cf-connecting-ip')?.trim() ||
+      request.headers.get('x-real-ip')?.trim() ||
+      request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+      'anonymous'
     const rateLimit = checkRateLimit(clientIp, { limit: 10, windowMs: 60000 })
     if (!rateLimit.allowed) {
       return NextResponse.json(
@@ -42,33 +78,42 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true }, { status: 200 })
     }
 
-    if (!name || (!phone && !email)) {
+    if (!name || typeof name !== 'string' || !name.trim() || (!phone && !email)) {
       return NextResponse.json(
         { error: 'Name and either phone or email are required' },
         { status: 400 }
       )
     }
 
+    const cleanEmail = typeof email === 'string' && email.trim() ? email.trim() : null
+    if (cleanEmail && !EMAIL_REGEX.test(cleanEmail)) {
+      return NextResponse.json(
+        { error: 'Adresa de email introdusă nu este validă.' },
+        { status: 400 }
+      )
+    }
+
     const supabase = createAdminClient()
-    const sourceVal = property_id ? 'property' : (request_id ? 'website' : 'website')
+    const sourceVal: 'website' | 'property' = property_id ? 'property' : 'website'
+    const normalizedSource = normalizeLeadSource(traffic_source?.source, sourceVal)
 
     const { data: lead, error } = await supabase
       .from('leads')
       .insert({
         name: name.trim(),
-        phone: phone ? phone.trim() : null,
-        email: email ? email.trim() : null,
-        message: message ? message.trim() : null,
+        phone: typeof phone === 'string' && phone.trim() ? phone.trim() : null,
+        email: cleanEmail,
+        message: typeof message === 'string' && message.trim() ? message.trim() : null,
         property_id: property_id || null,
         request_id: request_id || null,
-        source: traffic_source?.source || sourceVal,
+        source: normalizedSource,
         status: 'NEW',
       })
       .select()
       .single()
 
     if (error) {
-      console.error('Lead creation error:', error)
+      console.error('Lead creation error:', { code: error.code, message: error.message })
       return NextResponse.json(
         { error: 'A apărut o eroare la trimiterea solicitării. Te rugăm să încerci din nou.' },
         { status: 500 }
@@ -131,7 +176,12 @@ export async function POST(request: Request) {
       }
     }
 
-    // Dispatch enriched Telegram notification as safe side-effect (Section 12)
+    // Dispatch Telegram notification and require delivery confirmation
+    let telegramResult: TelegramSendResult = {
+      success: false,
+      error: 'Telegram notification not dispatched',
+    }
+
     try {
       if (visitor_id || session_id || page_journey || traffic_source) {
         const { formatVisitorLeadTelegramMessage } = await import('@/lib/visitor/telegram-formatter')
@@ -155,13 +205,13 @@ export async function POST(request: Request) {
           createdAt: lead.created_at,
         })
 
-        await sendTelegramMessage(msg, {
+        telegramResult = await sendTelegramMessage(msg, {
           parseMode: 'HTML',
           disableWebPagePreview: true,
           timeoutMs: 5000,
         })
       } else {
-        await notifyNewLeadTelegram({
+        telegramResult = await notifyNewLeadTelegram({
           id: lead.id,
           name: lead.name,
           phone: lead.phone,
@@ -174,11 +224,26 @@ export async function POST(request: Request) {
         })
       }
     } catch (telegramErr) {
-      // Telegram failure must never block lead confirmation
-      console.warn('[Telegram Side-Effect] Notification skipped or failed safely:', telegramErr)
+      const reason = telegramErr instanceof Error ? telegramErr.message : 'Unexpected dispatch error'
+      telegramResult = { success: false, error: reason }
     }
 
-    return NextResponse.json({ success: true, lead }, { status: 201 })
+    if (!telegramResult.success) {
+      console.warn('[Telegram Delivery] Notification failed for inbound lead:', {
+        leadId: lead.id,
+        skipped: Boolean(telegramResult.skipped),
+        reason: telegramResult.error || 'unknown',
+      })
+      return NextResponse.json(
+        {
+          error:
+            'Solicitarea nu a putut fi confirmată prin notificare. Te rugăm să încerci din nou sau să ne contactezi direct.',
+        },
+        { status: telegramResult.skipped ? 503 : 502 }
+      )
+    }
+
+    return NextResponse.json({ success: true, lead, telegramDelivered: true }, { status: 201 })
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to register inquiry'
     return NextResponse.json({ error: message }, { status: 500 })
