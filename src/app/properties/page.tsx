@@ -154,41 +154,45 @@ export default async function PublicPropertiesPage(props: PageProps) {
             <input
               type="text"
               name="location"
-              placeholder="Location or neighborhood..."
+              aria-label={lang === 'ro' ? 'Localitate sau cartier' : 'Location or neighborhood'}
+              placeholder={lang === 'ro' ? 'Localitate sau cartier...' : 'Location or neighborhood...'}
               defaultValue={location}
               className="px-3.5 py-2.5 text-sm border border-slate-200 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-slate-900"
             />
 
             <select
               name="type"
+              aria-label={lang === 'ro' ? 'Tip proprietate' : 'Property type'}
               defaultValue={type}
               className="px-3.5 py-2.5 text-sm border border-slate-200 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-slate-900 bg-white"
             >
-              <option value="">All Property Types</option>
-              <option value="apartment">Apartment</option>
-              <option value="house">House</option>
-              <option value="villa">Villa</option>
-              <option value="land">Land</option>
-              <option value="commercial">Commercial</option>
-              <option value="office">Office</option>
+              <option value="">{lang === 'ro' ? 'Toate tipurile' : 'All Property Types'}</option>
+              <option value="apartment">{lang === 'ro' ? 'Apartament' : 'Apartment'}</option>
+              <option value="house">{lang === 'ro' ? 'Casă' : 'House'}</option>
+              <option value="villa">{lang === 'ro' ? 'Vilă' : 'Villa'}</option>
+              <option value="land">{lang === 'ro' ? 'Teren' : 'Land'}</option>
+              <option value="commercial">{lang === 'ro' ? 'Comercial' : 'Commercial'}</option>
+              <option value="office">{lang === 'ro' ? 'Birouri' : 'Office'}</option>
             </select>
 
             <select
               name="bedrooms"
+              aria-label={lang === 'ro' ? 'Număr de camere' : 'Bedrooms'}
               defaultValue={bedrooms?.toString() || ''}
               className="px-3.5 py-2.5 text-sm border border-slate-200 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-slate-900 bg-white"
             >
-              <option value="">Any Bedrooms</option>
-              <option value="1">1+ Bedrooms</option>
-              <option value="2">2+ Bedrooms</option>
-              <option value="3">3+ Bedrooms</option>
-              <option value="4">4+ Bedrooms</option>
+              <option value="">{lang === 'ro' ? 'Orice număr de camere' : 'Any Bedrooms'}</option>
+              <option value="1">{lang === 'ro' ? '1+ Camere' : '1+ Bedrooms'}</option>
+              <option value="2">{lang === 'ro' ? '2+ Camere' : '2+ Bedrooms'}</option>
+              <option value="3">{lang === 'ro' ? '3+ Camere' : '3+ Bedrooms'}</option>
+              <option value="4">{lang === 'ro' ? '4+ Camere' : '4+ Bedrooms'}</option>
             </select>
 
             <input
               type="number"
               name="maxPrice"
-              placeholder="Max Price (€)"
+              aria-label={lang === 'ro' ? 'Preț maxim (€)' : 'Max Price (€)'}
+              placeholder={lang === 'ro' ? 'Preț maxim (€)' : 'Max Price (€)'}
               defaultValue={maxPrice?.toString() || ''}
               className="px-3.5 py-2.5 text-sm border border-slate-200 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-slate-900"
             />
@@ -198,14 +202,14 @@ export default async function PublicPropertiesPage(props: PageProps) {
                 type="submit"
                 className="w-full py-2.5 px-4 bg-slate-950 text-white rounded-lg text-xs font-semibold uppercase tracking-wider hover:bg-slate-800 transition-colors cursor-pointer"
               >
-                Search
+                {lang === 'ro' ? 'CAUTĂ' : 'SEARCH'}
               </button>
               {(type || location || minPrice || maxPrice || bedrooms || portfolio) && (
                 <Link
                   href="/properties"
                   className="px-3 py-2.5 text-xs text-slate-600 hover:text-slate-950 border border-slate-200 rounded-lg transition-colors whitespace-nowrap"
                 >
-                  Reset
+                  {lang === 'ro' ? 'Resetează' : 'Reset'}
                 </Link>
               )}
             </div>
@@ -286,12 +290,12 @@ export default async function PublicPropertiesPage(props: PageProps) {
                       <div className="flex items-center gap-4 text-xs text-slate-600 mt-4 pt-4 border-t border-slate-100">
                         {prop.bedrooms && (
                           <span className="flex items-center gap-1">
-                            <span className="font-bold text-slate-900">{prop.bedrooms}</span> Beds
+                            <span className="font-bold text-slate-900">{prop.bedrooms}</span> {lang === 'ro' ? 'Camere' : 'Beds'}
                           </span>
                         )}
                         {prop.bathrooms && (
                           <span className="flex items-center gap-1">
-                            <span className="font-bold text-slate-900">{prop.bathrooms}</span> Baths
+                            <span className="font-bold text-slate-900">{prop.bathrooms}</span> {lang === 'ro' ? 'Băi' : 'Baths'}
                           </span>
                         )}
                         {prop.built_area && (
@@ -305,7 +309,7 @@ export default async function PublicPropertiesPage(props: PageProps) {
                     <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between">
                       <span className="font-serif text-base font-bold text-slate-950">{displayPrice}</span>
                       <span className="text-xs font-semibold text-blue-600 group-hover:translate-x-0.5 transition-transform">
-                        Explore →
+                        {lang === 'ro' ? 'Detalii →' : 'Explore →'}
                       </span>
                     </div>
                   </div>

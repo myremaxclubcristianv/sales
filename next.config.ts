@@ -12,7 +12,7 @@ const csp = [
     ? "script-src 'self' 'unsafe-inline'"
     : "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https://*.supabase.co https://tet.ro",
+  "img-src 'self' data: blob: https://*.supabase.co https://tet.ro https://cristianvaduva.com",
   "font-src 'self' data: https://fonts.gstatic.com",
   "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://vitals.vercel-insights.com",
   "frame-src 'self'",
@@ -23,7 +23,7 @@ const csp = [
 const securityHeaders = [
   {
     key: "Strict-Transport-Security",
-    value: "max-age=31536000",
+    value: "max-age=31536000; includeSubDomains",
   },
   {
     key: "X-Frame-Options",

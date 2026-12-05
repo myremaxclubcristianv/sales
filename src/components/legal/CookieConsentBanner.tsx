@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import { Shield, Settings, X, Check } from 'lucide-react'
+import { PUBLIC_COPY, type PublicLang } from '@/lib/i18n/public-copy'
 
 export interface CookiePreferences {
   necessary: boolean
@@ -36,7 +37,8 @@ function getServerSnapshot(): string | null {
   return 'INITIAL'
 }
 
-export function CookieConsentBanner() {
+export function CookieConsentBanner({ lang = 'ro' }: { lang?: PublicLang }) {
+  const t = PUBLIC_COPY[lang].cookieBanner
   const storedConsentRaw = useSyncExternalStore(
     subscribe,
     getStoredConsentSnapshot,
@@ -125,17 +127,17 @@ export function CookieConsentBanner() {
               <div className="flex items-center gap-2">
                 <Shield className="w-4 h-4 text-emerald-400" />
                 <h3 id="cookie-banner-title" className="font-serif text-base font-bold text-white">
-                  Privacy &amp; Cookie Compliance Notice
+                  {t.title}
                 </h3>
               </div>
               <p id="cookie-banner-desc" className="text-xs text-slate-300 leading-relaxed font-light">
-                We use strictly necessary technical cookies to enable secure authentication and session management. Optional analytics or marketing tools operate only with your explicit prior consent in full compliance with EU GDPR and ePrivacy regulations. Review our{' '}
+                {t.body}{' '}
                 <Link href="/cookie-policy" className="text-blue-400 underline hover:text-blue-300">
-                  Cookie Policy
+                  {t.learnMore}
                 </Link>{' '}
-                and{' '}
+                ·{' '}
                 <Link href="/privacy-policy" className="text-blue-400 underline hover:text-blue-300">
-                  Privacy Policy
+                  {PUBLIC_COPY[lang].privacySummary.linkLabel}
                 </Link>
                 .
               </p>
@@ -147,22 +149,22 @@ export function CookieConsentBanner() {
                 onClick={() => setModalOpen(true)}
                 className="px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-semibold uppercase tracking-wider transition inline-flex items-center gap-1.5 cursor-pointer"
               >
-                <Settings className="w-3.5 h-3.5" />
-                <span>Customize</span>
+                <Settings className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{t.customize}</span>
               </button>
               <button
                 type="button"
                 onClick={handleRejectAll}
                 className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white rounded-xl text-xs font-semibold uppercase tracking-wider transition cursor-pointer border border-slate-700"
               >
-                Reject Non-Essential
+                {t.essentialOnly}
               </button>
               <button
                 type="button"
                 onClick={handleAcceptAll}
                 className="px-5 py-2.5 bg-white text-slate-950 hover:bg-slate-100 rounded-xl text-xs font-bold uppercase tracking-wider transition cursor-pointer shadow-md"
               >
-                Accept All
+                {t.acceptAll}
               </button>
             </div>
           </div>
@@ -186,10 +188,10 @@ export function CookieConsentBanner() {
                 </div>
                 <div>
                   <h3 id="cookie-modal-title" className="font-serif text-xl font-bold text-slate-950">
-                    Cookie &amp; Privacy Preferences
+                    {t.title}
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Manage your data processing and cookie categories
+                    {t.body}
                   </p>
                 </div>
               </div>
@@ -205,17 +207,13 @@ export function CookieConsentBanner() {
 
             {/* Modal Body */}
             <div className="p-6 overflow-y-auto space-y-6 flex-1 text-xs">
-              <p className="text-slate-600 leading-relaxed">
-                Configure your individual preferences below. Strictly necessary cookies cannot be disabled as they are required for core security, authentication, and platform operation.
-              </p>
-
               {/* Category 1: Strictly Necessary */}
               <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <span className="font-bold text-sm text-slate-950">Strictly Necessary Cookies</span>
+                    <span className="font-bold text-sm text-slate-950">{t.essentialTitle}</span>
                     <span className="px-2 py-0.5 bg-slate-200 text-slate-700 text-[10px] font-bold rounded uppercase">
-                      Always Active
+                      {t.alwaysActive}
                     </span>
                   </div>
                   <input
@@ -226,7 +224,7 @@ export function CookieConsentBanner() {
                   />
                 </div>
                 <p className="text-slate-600 leading-relaxed">
-                  Required for user authentication sessions (Supabase Auth SSR tokens), security headers, CSRF mitigation, and recording your cookie consent preferences.
+                  {t.essentialDesc}
                 </p>
               </div>
 
@@ -234,10 +232,7 @@ export function CookieConsentBanner() {
               <div className="p-4 rounded-2xl bg-white border border-slate-200 space-y-2">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <span className="font-bold text-sm text-slate-950">Performance &amp; Analytics</span>
-                    <span className="px-2 py-0.5 bg-blue-50 text-blue-700 text-[10px] font-bold rounded uppercase">
-                      Optional
-                    </span>
+                    <span className="font-bold text-sm text-slate-950">{t.functionalTitle}</span>
                   </div>
                   <label className="relative inline-flex items-center cursor-pointer">
                     <input
@@ -251,7 +246,7 @@ export function CookieConsentBanner() {
                   </label>
                 </div>
                 <p className="text-slate-600 leading-relaxed">
-                  Helps us understand platform performance and traffic volumes in aggregate to improve user experience. No personal identifying profiles are constructed without consent.
+                  {t.functionalDesc}
                 </p>
               </div>
 
@@ -259,10 +254,7 @@ export function CookieConsentBanner() {
               <div className="p-4 rounded-2xl bg-white border border-slate-200 space-y-2">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <span className="font-bold text-sm text-slate-950">Marketing &amp; Attribution</span>
-                    <span className="px-2 py-0.5 bg-purple-50 text-purple-700 text-[10px] font-bold rounded uppercase">
-                      Optional
-                    </span>
+                    <span className="font-bold text-sm text-slate-950">{t.marketingTitle}</span>
                   </div>
                   <label className="relative inline-flex items-center cursor-pointer">
                     <input
@@ -276,7 +268,7 @@ export function CookieConsentBanner() {
                   </label>
                 </div>
                 <p className="text-slate-600 leading-relaxed">
-                  Used exclusively for tracking inbound campaign attribution and measuring communication effectiveness for property inquiries.
+                  {t.marketingDesc}
                 </p>
               </div>
             </div>
@@ -288,7 +280,7 @@ export function CookieConsentBanner() {
                 onClick={handleRejectAll}
                 className="w-full sm:w-auto px-4 py-2.5 text-slate-700 hover:text-slate-950 text-xs font-semibold uppercase tracking-wider transition cursor-pointer"
               >
-                Reject All Non-Essential
+                {t.essentialOnly}
               </button>
               <div className="flex items-center gap-3 w-full sm:w-auto">
                 <button
@@ -296,15 +288,15 @@ export function CookieConsentBanner() {
                   onClick={handleSaveCustom}
                   className="w-full sm:w-auto px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold uppercase tracking-wider transition inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
                 >
-                  <Check className="w-3.5 h-3.5" />
-                  <span>Save Preferences</span>
+                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{t.save}</span>
                 </button>
                 <button
                   type="button"
                   onClick={handleAcceptAll}
                   className="w-full sm:w-auto px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold uppercase tracking-wider transition cursor-pointer shadow-xs"
                 >
-                  Accept All
+                  {t.acceptAll}
                 </button>
               </div>
             </div>

@@ -93,36 +93,39 @@ export default function ContactPage() {
                 {/* Primary Phone */}
                 <div className="flex items-start gap-3.5">
                   <div className="w-8 h-8 rounded-xl bg-white/10 flex items-center justify-center shrink-0 text-slate-300">
-                    <Phone className="w-4 h-4" />
+                    <Phone className="w-4 h-4" aria-hidden="true" />
                   </div>
                   <div>
                     <span className="text-slate-400 block font-semibold uppercase tracking-wider text-[10px]">
-                      Primary Phone (RO)
+                      {SITE_CONFIG.contact.primaryPhone.label}
                     </span>
                     <a
                       href={SITE_CONFIG.contact.primaryPhone.tel}
-                      className="text-sm font-bold text-white hover:text-slate-300 transition font-mono"
+                      className="text-sm font-bold text-white hover:text-slate-300 transition font-mono block"
                     >
                       {SITE_CONFIG.contact.primaryPhone.display}
                     </a>
+                    <span className="text-[10px] text-slate-400">Apeluri telefonice directe · România</span>
                   </div>
                 </div>
 
-                {/* Real-Estate / WhatsApp Direct */}
+                {/* WhatsApp Direct (AT - WhatsApp Only) */}
                 <div className="flex items-start gap-3.5">
                   <div className="w-8 h-8 rounded-xl bg-emerald-500/20 flex items-center justify-center shrink-0 text-emerald-400">
-                    <MessageSquare className="w-4 h-4" />
+                    <MessageSquare className="w-4 h-4" aria-hidden="true" />
                   </div>
                   <div>
                     <span className="text-slate-400 block font-semibold uppercase tracking-wider text-[10px]">
-                      Real-Estate Direct / WhatsApp (AT)
+                      {SITE_CONFIG.contact.whatsapp.label}
                     </span>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2 mt-0.5">
                       <a
-                        href={SITE_CONFIG.contact.realEstatePhone.tel}
-                        className="text-sm font-bold text-white hover:text-slate-300 transition font-mono"
+                        href={SITE_CONFIG.contact.whatsapp.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-sm font-bold text-white hover:text-emerald-300 transition font-mono"
                       >
-                        {SITE_CONFIG.contact.realEstatePhone.display}
+                        {SITE_CONFIG.contact.whatsapp.display}
                       </a>
                       <a
                         href={SITE_CONFIG.contact.whatsapp.url}
@@ -130,9 +133,12 @@ export default function ContactPage() {
                         rel="noopener noreferrer"
                         className="px-2 py-0.5 bg-emerald-500 text-slate-950 rounded text-[10px] font-bold uppercase tracking-wider hover:bg-emerald-400 transition"
                       >
-                        Open WhatsApp
+                        Scrie pe WhatsApp
                       </a>
                     </div>
+                    <span className="text-[10px] text-emerald-400 block mt-0.5">
+                      Exclusiv mesaje WhatsApp · fără apeluri telefonice
+                    </span>
                   </div>
                 </div>
 

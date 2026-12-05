@@ -2,8 +2,9 @@ import { getPublicRequests } from '@/lib/db/requests'
 import { PublicLayout } from '@/components/layout/public/PublicLayout'
 import { RequestInquiryForm } from '@/components/RequestInquiryForm'
 import { getServerPublicLang } from '@/lib/i18n/server-lang'
+import { PUBLIC_COPY } from '@/lib/i18n/public-copy'
 import { redactPotentialPiiText, getPublicPropertyTypeLabel } from '@/lib/utils/public-catalog'
-import { Search } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, Search } from 'lucide-react'
 import Link from 'next/link'
 import type { Metadata } from 'next'
 
@@ -17,6 +18,7 @@ export const dynamic = 'force-dynamic'
 
 export default async function PublicRequestsPage() {
   const lang = await getServerPublicLang()
+  const copy = PUBLIC_COPY[lang]
   let requests: Array<{
     id: string
     title?: string | null
@@ -54,29 +56,54 @@ export default async function PublicRequestsPage() {
             {lang === 'ro' ? 'Cereri Active de Achiziție' : 'Active Buyer Mandates'}
           </h1>
           <p className="text-base sm:text-lg text-slate-600 leading-relaxed">
-            Represented private buyers and institutional investors with committed capital actively acquiring residential and commercial assets.
+            {lang === 'ro'
+              ? 'Cumpărători privați și investitori cu capital disponibil, reprezentați confidențial pentru achiziții rezidențiale și comerciale.'
+              : 'Represented private buyers and institutional investors with committed capital actively acquiring residential and commercial assets.'}
           </p>
         </div>
 
         {/* Requests Showcase */}
         {requests.length === 0 ? (
-          <div className="bg-slate-50 rounded-3xl border border-slate-200/80 p-12 text-center max-w-2xl mx-auto">
-            <div className="w-12 h-12 bg-white rounded-full flex items-center justify-center mx-auto mb-4 text-slate-400 shadow-xs">
-              <Search className="w-6 h-6" />
+          <div className="bg-slate-50 rounded-3xl border border-slate-200/80 p-10 sm:p-14 text-center max-w-3xl mx-auto space-y-6">
+            <div className="w-12 h-12 bg-white rounded-2xl border border-slate-200 flex items-center justify-center mx-auto text-slate-700 shadow-xs">
+              <Search className="w-6 h-6" aria-hidden="true" />
             </div>
-            <h3 className="font-serif text-xl font-bold text-slate-900">
-              No Public Searches Currently Listed
-            </h3>
-            <p className="text-sm text-slate-600 mt-2">
-              If you own or represent a prime property in Bucharest or international markets, contact our advisory practice directly.
-            </p>
-            <div className="mt-6">
+            <div className="space-y-3">
+              <span className="text-[11px] font-semibold uppercase tracking-widest text-slate-500 block">
+                {copy.requestsEmpty.eyebrow}
+              </span>
+              <h2 className="font-serif text-2xl sm:text-3xl font-bold text-slate-950">
+                {copy.requestsEmpty.heading}
+              </h2>
+              <p className="text-sm sm:text-base text-slate-600 max-w-xl mx-auto leading-relaxed">
+                {copy.requestsEmpty.body}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
               <Link
-                href="/contact"
-                className="inline-flex items-center justify-center px-6 py-3 bg-slate-950 text-white rounded-xl text-xs font-semibold uppercase tracking-wider hover:bg-slate-800 transition"
+                href="/contact?subject=buyer-request"
+                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 bg-slate-950 text-white rounded-xl text-xs font-bold uppercase tracking-wider hover:bg-slate-800 transition"
               >
-                Inquire Directly
+                <span>{copy.requestsEmpty.ctaPrimary}</span>
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </Link>
+              <Link
+                href="/properties"
+                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 bg-white text-slate-900 border border-slate-200 rounded-xl text-xs font-bold uppercase tracking-wider hover:bg-slate-100 transition"
+              >
+                <span>{copy.requestsEmpty.ctaSecondary}</span>
+              </Link>
+            </div>
+            <div className="pt-2">
+              <a
+                href="https://wantly.aixluxury.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-950 underline underline-offset-4 transition"
+              >
+                <span>{copy.requestsEmpty.wantlyLabel}</span>
+                <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </a>
             </div>
           </div>
         ) : (

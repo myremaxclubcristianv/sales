@@ -25,20 +25,32 @@ export default function AboutPage() {
   return (
     <PublicLayout>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16 space-y-16">
-        {/* Editorial Hero */}
-        <div className="max-w-3xl space-y-6">
-          <div className="inline-flex items-center gap-2 px-3 py-1 bg-slate-100 rounded-full text-xs font-semibold text-slate-800 tracking-wide uppercase">
-            <span>Executive Profile &amp; Practice</span>
+        {/* Editorial Hero with Authentic Portrait */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+          <div className="lg:col-span-7 space-y-6">
+            <div className="inline-flex items-center gap-2 px-3 py-1 bg-slate-100 rounded-full text-xs font-semibold text-slate-800 tracking-wide uppercase">
+              <span>Executive Profile &amp; Practice</span>
+            </div>
+            <h1 className="font-serif text-3xl sm:text-5xl font-bold tracking-tight text-slate-950 leading-tight">
+              {SITE_CONFIG.name}
+            </h1>
+            <p className="text-xs font-bold uppercase tracking-widest text-slate-500 font-mono">
+              {SITE_CONFIG.positioning.role} · {SITE_CONFIG.positioning.pillars.join(' · ')}
+            </p>
+            <p className="text-base sm:text-lg text-slate-600 leading-relaxed font-light">
+              Providing private advisory and discreet representation for high-net-worth individuals, family offices, and institutional investors across {SITE_CONFIG.positioning.markets.join(', ')}.
+            </p>
           </div>
-          <h1 className="font-serif text-3xl sm:text-5xl font-bold tracking-tight text-slate-950 leading-tight">
-            {SITE_CONFIG.name}
-          </h1>
-          <p className="text-xs font-bold uppercase tracking-widest text-slate-500 font-mono">
-            {SITE_CONFIG.positioning.role} · {SITE_CONFIG.positioning.pillars.join(' · ')}
-          </p>
-          <p className="text-base sm:text-lg text-slate-600 leading-relaxed font-light">
-            Providing private advisory and discreet representation for high-net-worth individuals, family offices, and institutional investors across {SITE_CONFIG.positioning.markets.join(', ')}.
-          </p>
+          <div className="lg:col-span-5">
+            <div className="rounded-3xl overflow-hidden border border-slate-200/80 bg-slate-950 shadow-md aspect-[4/5] max-w-md lg:ml-auto">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={SITE_CONFIG.media.editorialPortrait}
+                alt={SITE_CONFIG.media.editorialAltRo}
+                className="w-full h-full object-cover object-top"
+              />
+            </div>
+          </div>
         </div>
 
         {/* Practice Pillars Grid */}
@@ -155,8 +167,8 @@ export default function AboutPage() {
             {/* Primary RO Phone */}
             <div className="p-4 bg-slate-900/80 rounded-2xl border border-slate-800 space-y-1.5">
               <div className="flex items-center gap-2 text-slate-400 font-bold text-[11px] uppercase tracking-wider">
-                <Phone className="w-3.5 h-3.5" />
-                <span>Phone (RO Direct)</span>
+                <Phone className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{SITE_CONFIG.contact.primaryPhone.label}</span>
               </div>
               <a
                 href={SITE_CONFIG.contact.primaryPhone.tel}
@@ -164,14 +176,14 @@ export default function AboutPage() {
               >
                 {SITE_CONFIG.contact.primaryPhone.display}
               </a>
-              <p className="text-[10px] text-slate-400">Bucharest practice phone</p>
+              <p className="text-[10px] text-slate-400">Apeluri telefonice directe · România</p>
             </div>
 
             {/* WhatsApp / AT Direct */}
             <div className="p-4 bg-slate-900/80 rounded-2xl border border-slate-800 space-y-1.5">
               <div className="flex items-center gap-2 text-emerald-400 font-bold text-[11px] uppercase tracking-wider">
-                <MessageSquare className="w-3.5 h-3.5" />
-                <span>WhatsApp (Direct)</span>
+                <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{SITE_CONFIG.contact.whatsapp.label}</span>
               </div>
               <a
                 href={SITE_CONFIG.contact.whatsapp.url}
@@ -179,9 +191,9 @@ export default function AboutPage() {
                 rel="noopener noreferrer"
                 className="text-white hover:text-emerald-300 font-mono text-xs block transition font-medium"
               >
-                {SITE_CONFIG.contact.realEstatePhone.display}
+                {SITE_CONFIG.contact.whatsapp.display}
               </a>
-              <p className="text-[10px] text-emerald-400">Real-estate direct line</p>
+              <p className="text-[10px] text-emerald-400">Exclusiv mesaje WhatsApp · Austria</p>
             </div>
           </div>
         </div>

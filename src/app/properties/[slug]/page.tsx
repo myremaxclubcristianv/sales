@@ -108,15 +108,15 @@ export default async function PropertyDetailPage(props: PageProps) {
       <div className="bg-slate-50 border-b border-slate-200/80 py-4">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between text-xs text-slate-500">
           <div className="flex items-center gap-2">
-            <Link href="/" className="hover:text-slate-900 transition-colors">Home</Link>
+            <Link href="/" className="hover:text-slate-900 transition-colors">{lang === 'ro' ? 'Acasă' : 'Home'}</Link>
             <span>/</span>
-            <Link href="/properties" className="hover:text-slate-900 transition-colors">Properties</Link>
+            <Link href="/properties" className="hover:text-slate-900 transition-colors">{lang === 'ro' ? 'Proprietăți' : 'Properties'}</Link>
             <span>/</span>
             <span className="text-slate-900 font-semibold truncate max-w-xs">{prop.title}</span>
           </div>
 
           <Link href="/properties" className="text-blue-600 hover:underline">
-            ← All Listings
+            {lang === 'ro' ? '← Toate proprietățile' : '← All Listings'}
           </Link>
         </div>
       </div>
@@ -143,7 +143,9 @@ export default async function PropertyDetailPage(props: PageProps) {
           </div>
 
           <div className="lg:text-right">
-            <span className="text-xs font-medium text-slate-500 block uppercase tracking-wider">Acquisition Value</span>
+            <span className="text-xs font-medium text-slate-500 block uppercase tracking-wider">
+              {lang === 'ro' ? 'Valoare de Achiziție' : 'Acquisition Value'}
+            </span>
             <p className="font-serif text-3xl sm:text-4xl font-bold text-slate-950 mt-0.5">
               {displayPrice}
             </p>
@@ -194,37 +196,37 @@ export default async function PropertyDetailPage(props: PageProps) {
             {/* Architectural Specifications Grid */}
             <div className="bg-slate-50 rounded-2xl p-6 sm:p-8 border border-slate-200/80">
               <h2 className="font-serif text-xl font-bold text-slate-950 mb-6">
-                Property Specifications
+                {lang === 'ro' ? 'Specificații Proprietate' : 'Property Specifications'}
               </h2>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-6 text-sm">
                 <div>
-                  <span className="text-xs text-slate-500 block">Property Type</span>
-                  <span className="font-semibold text-slate-900 capitalize mt-0.5 block">{prop.type}</span>
+                  <span className="text-xs text-slate-500 block">{lang === 'ro' ? 'Tip Proprietate' : 'Property Type'}</span>
+                  <span className="font-semibold text-slate-900 mt-0.5 block">{getPublicPropertyTypeLabel(prop.type, lang)}</span>
                 </div>
                 <div>
-                  <span className="text-xs text-slate-500 block">Built Surface</span>
+                  <span className="text-xs text-slate-500 block">{lang === 'ro' ? 'Suprafață Construită' : 'Built Surface'}</span>
                   <span className="font-semibold text-slate-900 mt-0.5 block">
-                    {prop.built_area ? `${prop.built_area} m²` : 'Upon Request'}
+                    {prop.built_area ? `${prop.built_area} m²` : (lang === 'ro' ? 'La cerere' : 'Upon Request')}
                   </span>
                 </div>
                 <div>
-                  <span className="text-xs text-slate-500 block">Bedrooms</span>
+                  <span className="text-xs text-slate-500 block">{lang === 'ro' ? 'Camere' : 'Bedrooms'}</span>
                   <span className="font-semibold text-slate-900 mt-0.5 block">
-                    {prop.bedrooms || 'Custom layout'}
+                    {prop.bedrooms || (lang === 'ro' ? 'Configurație personalizată' : 'Custom layout')}
                   </span>
                 </div>
                 <div>
-                  <span className="text-xs text-slate-500 block">Bathrooms</span>
+                  <span className="text-xs text-slate-500 block">{lang === 'ro' ? 'Băi' : 'Bathrooms'}</span>
                   <span className="font-semibold text-slate-900 mt-0.5 block">
                     {prop.bathrooms || 'N/A'}
                   </span>
                 </div>
                 <div>
-                  <span className="text-xs text-slate-500 block">Location Zone</span>
+                  <span className="text-xs text-slate-500 block">{lang === 'ro' ? 'Zonă' : 'Location Zone'}</span>
                   <span className="font-semibold text-slate-900 mt-0.5 block">{prop.area}</span>
                 </div>
                 <div>
-                  <span className="text-xs text-slate-500 block">Land Surface</span>
+                  <span className="text-xs text-slate-500 block">{lang === 'ro' ? 'Suprafață Teren' : 'Land Surface'}</span>
                   <span className="font-semibold text-slate-900 mt-0.5 block">
                     {prop.land_area ? `${prop.land_area} m²` : 'N/A'}
                   </span>

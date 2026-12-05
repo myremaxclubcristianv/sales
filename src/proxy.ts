@@ -42,10 +42,10 @@ export async function proxy(request: NextRequest) {
 
   const isProd = process.env.NODE_ENV === 'production'
   const csp =
-    `default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; script-src 'self' 'unsafe-inline'${isProd ? '' : " 'unsafe-eval'"}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.supabase.co https://tet.ro; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://vitals.vercel-insights.com; frame-src 'self'; manifest-src 'self'; worker-src 'self' blob:;`
+    `default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; script-src 'self' 'unsafe-inline'${isProd ? '' : " 'unsafe-eval'"}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.supabase.co https://tet.ro https://cristianvaduva.com; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://vitals.vercel-insights.com; frame-src 'self'; manifest-src 'self'; worker-src 'self' blob:;`
 
   const setSecurityHeaders = (res: NextResponse) => {
-    res.headers.set('Strict-Transport-Security', 'max-age=31536000')
+    res.headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
     res.headers.set('X-Frame-Options', 'DENY')
     res.headers.set('X-Content-Type-Options', 'nosniff')
     res.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin')
@@ -62,7 +62,11 @@ export async function proxy(request: NextRequest) {
 
   // 0. Rate-limit login submissions against brute-force attempts
   if (pathname === '/login' && method === 'POST') {
-    const clientIp = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'anonymous'
+    const clientIp =
+      request.headers.get('cf-connecting-ip')?.trim() ||
+      request.headers.get('x-real-ip')?.trim() ||
+      request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+      'anonymous'
     const rl = checkRateLimit(`login:${clientIp}`, { limit: 15, windowMs: 60000 })
     if (!rl.allowed) {
       return setSecurityHeaders(

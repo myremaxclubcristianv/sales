@@ -257,26 +257,31 @@ export default async function Home(props: {
         </div>
       </section>
 
-      {/* 3. Visual Proof / Principal Portrait Area (No fake/stock imagery) */}
+      {/* 3. Visual Proof / Principal Portrait Area (Authentic Photography from cristianvaduva.com) */}
       <section className="py-20 bg-white border-b border-slate-200/80">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
             <div className="lg:col-span-5">
-              <div className="aspect-[4/5] rounded-3xl bg-slate-950 text-white border border-slate-800 flex flex-col items-center justify-center p-8 text-center space-y-4">
-                <div className="w-20 h-20 rounded-2xl bg-slate-900 border border-slate-700 flex items-center justify-center">
-                  <UserCheck className="w-9 h-9 text-slate-300" aria-hidden="true" />
+              <div className="rounded-3xl overflow-hidden bg-slate-950 border border-slate-200/80 shadow-lg">
+                <div className="aspect-[4/3] sm:aspect-[1024/905] relative overflow-hidden bg-slate-900">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={SITE_CONFIG.media.heroPortrait}
+                    alt={lang === 'ro' ? SITE_CONFIG.media.heroAltRo : SITE_CONFIG.media.heroAltEn}
+                    className="w-full h-full object-cover object-center"
+                  />
                 </div>
-                <div className="space-y-1">
-                  <span className="font-serif text-xl font-bold tracking-wide block">
-                    {SITE_CONFIG.name}
-                  </span>
-                  <span className="text-[11px] uppercase tracking-widest text-slate-400 block">
-                    {SITE_CONFIG.location.full}
-                  </span>
+                <div className="px-6 py-4 bg-slate-950 text-white flex items-center justify-between gap-4">
+                  <div>
+                    <span className="font-serif text-base font-bold tracking-wide block">
+                      {SITE_CONFIG.name}
+                    </span>
+                    <span className="text-[11px] text-slate-300 block mt-0.5">
+                      {copy.portrait.caption}
+                    </span>
+                  </div>
+                  <UserCheck className="w-5 h-5 text-emerald-400 shrink-0" aria-hidden="true" />
                 </div>
-                <p className="text-[11px] text-slate-400 max-w-xs leading-relaxed border-t border-slate-800 pt-4">
-                  {copy.portrait.placeholderNote}
-                </p>
               </div>
             </div>
 
@@ -290,7 +295,7 @@ export default async function Home(props: {
               <p className="text-base text-slate-600 leading-relaxed font-light">
                 {copy.portrait.body}
               </p>
-              <div className="pt-2">
+              <div className="pt-2 flex flex-wrap items-center gap-3">
                 <Link
                   href="/contact"
                   className="inline-flex items-center gap-2 px-7 py-3.5 bg-slate-950 text-white text-xs font-bold uppercase tracking-widest rounded-xl hover:bg-slate-800 transition"
@@ -298,6 +303,20 @@ export default async function Home(props: {
                   <span>{copy.portrait.cta}</span>
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </Link>
+                <a
+                  href={SITE_CONFIG.contact.primaryPhone.tel}
+                  className="inline-flex items-center gap-2 px-5 py-3.5 bg-slate-100 text-slate-900 text-xs font-bold uppercase tracking-wider rounded-xl hover:bg-slate-200 transition font-mono"
+                >
+                  <span>{copy.contactChannels.callAction}</span>
+                </a>
+                <a
+                  href={SITE_CONFIG.contact.whatsapp.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 px-5 py-3.5 bg-emerald-50 text-emerald-900 border border-emerald-200 text-xs font-bold uppercase tracking-wider rounded-xl hover:bg-emerald-100 transition font-mono"
+                >
+                  <span>{copy.contactChannels.whatsappAction}</span>
+                </a>
               </div>
             </div>
           </div>
@@ -434,42 +453,103 @@ export default async function Home(props: {
 
       {/* 6. Ecosystem Directory */}
       <section className="py-20 bg-slate-50 border-t border-b border-slate-200/80">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
-          <div className="max-w-3xl">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
+          <div className="max-w-3xl space-y-3">
             <span className="text-xs font-semibold uppercase tracking-widest text-slate-500">
               {copy.ecosystem.eyebrow}
             </span>
-            <h2 className="font-serif text-3xl sm:text-4xl font-bold text-slate-950 mt-1">
+            <h2 className="font-serif text-3xl sm:text-4xl font-bold text-slate-950">
               {copy.ecosystem.heading}
             </h2>
-            <p className="text-sm text-slate-600 mt-2 leading-relaxed font-light">
+            <p className="text-sm text-slate-600 leading-relaxed font-light">
               {copy.ecosystem.intro}
+            </p>
+            <p className="text-xs text-slate-700 bg-white border border-slate-200/80 rounded-xl px-4 py-3 leading-relaxed">
+              {copy.ecosystem.roleClarification}
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-            {SITE_CONFIG.websites.map((site) => (
-              <a
-                key={site.url}
-                href={site.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="bg-white rounded-2xl border border-slate-200/80 p-5 hover:border-slate-400 transition flex flex-col justify-between space-y-3"
-              >
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-slate-950">{site.name}</span>
-                    <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+          {/* Featured Discovery & Demand Platforms: HomeFind & WANTLY */}
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold uppercase tracking-widest text-slate-700">
+                {copy.ecosystem.featuredEyebrow} — {copy.ecosystem.featuredHeading}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {SITE_CONFIG.websites
+                .filter((site) => site.category === 'featured')
+                .map((site) => (
+                  <a
+                    key={site.url}
+                    href={site.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="group bg-slate-950 text-white rounded-3xl border border-slate-800 p-7 sm:p-8 hover:border-slate-600 transition flex flex-col justify-between gap-6 shadow-md"
+                  >
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="px-2.5 py-1 rounded-full bg-white/10 text-emerald-300 text-[10px] font-bold uppercase tracking-widest">
+                          {lang === 'ro' ? site.badgeRo || copy.ecosystem.activeLabel : site.badge || copy.ecosystem.activeLabel}
+                        </span>
+                        <ArrowUpRight className="w-5 h-5 text-slate-400 group-hover:text-white transition" aria-hidden="true" />
+                      </div>
+                      <h3 className="font-serif text-2xl font-bold text-white">
+                        {site.name}
+                      </h3>
+                      <p className="text-sm text-slate-300 leading-relaxed font-light">
+                        {lang === 'ro' ? site.descriptionRo : site.description}
+                      </p>
+                    </div>
+                    <div className="pt-4 border-t border-slate-800 flex items-center justify-between text-xs">
+                      <span className="font-mono text-slate-400 truncate">{site.url.replace('https://', '')}</span>
+                      <span className="font-bold uppercase tracking-wider text-white inline-flex items-center gap-1 shrink-0">
+                        <span>{copy.ecosystem.openPortal}</span>
+                        <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+                      </span>
+                    </div>
+                  </a>
+                ))}
+            </div>
+          </div>
+
+          {/* Categorized Specialist Portals */}
+          <div className="space-y-8">
+            {(['real_estate', 'protection_finance', 'specialist'] as const).map((groupKey) => {
+              const items = SITE_CONFIG.websites.filter((site) => site.category === groupKey)
+              if (items.length === 0) return null
+              return (
+                <div key={groupKey} className="space-y-3">
+                  <h3 className="text-xs font-bold uppercase tracking-widest text-slate-500">
+                    {copy.ecosystem.groups[groupKey]}
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    {items.map((site) => (
+                      <a
+                        key={site.url}
+                        href={site.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="bg-white rounded-2xl border border-slate-200/80 p-5 hover:border-slate-400 transition flex flex-col justify-between space-y-3"
+                      >
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-slate-950">{site.name}</span>
+                            <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                          </div>
+                          <p className="text-[11px] text-slate-600 leading-relaxed">
+                            {lang === 'ro' ? site.descriptionRo : site.description}
+                          </p>
+                        </div>
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-emerald-700">
+                          {copy.ecosystem.activeLabel}
+                        </span>
+                      </a>
+                    ))}
                   </div>
-                  <p className="text-[11px] text-slate-600 leading-relaxed">
-                    {lang === 'ro' ? site.descriptionRo : site.description}
-                  </p>
                 </div>
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-emerald-700">
-                  {copy.ecosystem.activeLabel}
-                </span>
-              </a>
-            ))}
+              )
+            })}
           </div>
         </div>
       </section>
