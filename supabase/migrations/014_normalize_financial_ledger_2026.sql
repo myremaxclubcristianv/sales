@@ -21,35 +21,42 @@ UPDATE public.insurance_financial_expenses
 SET raw_supplier = supplier
 WHERE raw_supplier IS NULL;
 
--- 3. Canonicalize categories in expenses
+-- 3. Canonicalize categories in expenses (preserving original value in raw_category)
 UPDATE public.insurance_financial_expenses
 SET category = 'MASINA'
-WHERE UPPER(TRIM(category)) IN ('MASINA', 'MAȘINĂ');
+WHERE UPPER(TRIM(category)) IN ('MASINA', 'MAȘINĂ')
+  AND category IS DISTINCT FROM 'MASINA';
 
 UPDATE public.insurance_financial_expenses
 SET category = 'TRANSPORT'
-WHERE UPPER(TRIM(category)) = 'TRANSPORT';
+WHERE UPPER(TRIM(category)) = 'TRANSPORT'
+  AND category IS DISTINCT FROM 'TRANSPORT';
 
--- 4. Canonicalize suppliers in expenses
+-- 4. Canonicalize suppliers in expenses (preserving original value in raw_supplier)
 UPDATE public.insurance_financial_expenses
 SET supplier = 'OMV'
-WHERE UPPER(TRIM(supplier)) = 'OMV';
+WHERE UPPER(TRIM(supplier)) = 'OMV'
+  AND supplier IS DISTINCT FROM 'OMV';
 
 UPDATE public.insurance_financial_expenses
 SET supplier = 'MOL'
-WHERE UPPER(TRIM(supplier)) = 'MOL';
+WHERE UPPER(TRIM(supplier)) = 'MOL'
+  AND supplier IS DISTINCT FROM 'MOL';
 
 UPDATE public.insurance_financial_expenses
 SET supplier = 'PETROM'
-WHERE UPPER(TRIM(supplier)) = 'PETROM';
+WHERE UPPER(TRIM(supplier)) = 'PETROM'
+  AND supplier IS DISTINCT FROM 'PETROM';
 
 UPDATE public.insurance_financial_expenses
 SET supplier = 'METROREX'
-WHERE UPPER(TRIM(supplier)) = 'METROREX';
+WHERE UPPER(TRIM(supplier)) = 'METROREX'
+  AND supplier IS DISTINCT FROM 'METROREX';
 
 UPDATE public.insurance_financial_expenses
 SET supplier = 'AUTONOM'
-WHERE UPPER(TRIM(supplier)) = 'AUTONOM';
+WHERE UPPER(TRIM(supplier)) = 'AUTONOM'
+  AND supplier IS DISTINCT FROM 'AUTONOM';
 
 -- 5. Normalize metadata to 2026
 UPDATE public.insurance_financial_expenses

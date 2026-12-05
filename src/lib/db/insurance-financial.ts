@@ -36,60 +36,191 @@ export interface IncomeFilters {
   endDate?: string
 }
 
-// In-memory working copy for immediate mutations & sync fallback
-let inMemoryExpenses: VerifiedExpenseRecord[] = [...VERIFIED_FINANCIAL_EXPENSES]
-let inMemoryIncomes: VerifiedIncomeRecord[] = [...VERIFIED_FINANCIAL_INCOMES]
+export class FinancialValidationError extends Error {
+  status = 400
+  constructor(message: string) {
+    super(message)
+    this.name = 'FinancialValidationError'
+  }
+}
 
-export async function getExpenses(filters?: ExpenseFilters): Promise<{ expenses: VerifiedExpenseRecord[]; total: number }> {
-  try {
-    const admin = createAdminClient()
-    let query = admin.from('insurance_financial_expenses').select('*', { count: 'exact' })
+export class FinancialPersistenceError extends Error {
+  status: number
+  code?: string
+  constructor(message: string, status = 500, code?: string) {
+    super(message)
+    this.name = 'FinancialPersistenceError'
+    this.status = status
+    this.code = code
+  }
+}
 
-    if (filters?.category && filters.category !== 'ALL') {
-      const canonCat = normalizeExpenseCategory(filters.category)
-      query = query.eq('category', canonCat)
-    }
-    if (filters?.expenseType && filters.expenseType !== 'ALL') {
-      query = query.eq('expense_type', filters.expenseType)
-    }
-    if (filters?.supplier && filters.supplier !== 'ALL') {
-      const canonSup = normalizeExpenseSupplier(filters.supplier)
-      query = query.eq('supplier', canonSup)
-    }
-    if (filters?.isAsset !== undefined && filters.isAsset !== 'ALL') {
-      query = query.eq('is_asset', String(filters.isAsset) === 'true')
-    }
-    if (filters?.year && filters.year !== 'ALL') {
-      query = query.eq('record_year', Number(filters.year))
-    }
-    if (filters?.startDate) {
-      query = query.gte('expense_date', filters.startDate)
-    }
-    if (filters?.endDate) {
-      query = query.lte('expense_date', filters.endDate)
-    }
-    if (filters?.minAmount !== undefined) {
-      query = query.gte('total_amount', filters.minAmount)
-    }
-    if (filters?.maxAmount !== undefined) {
-      query = query.lte('total_amount', filters.maxAmount)
-    }
-    if (filters?.search) {
-      const term = `%${filters.search.trim()}%`
-      query = query.or(`description.ilike.${term},supplier.ilike.${term},category.ilike.${term},expense_type.ilike.${term},document_number.ilike.${term},observations.ilike.${term}`)
-    }
+function isSchemaMissingError(err: { code?: string; message?: string } | null | undefined): boolean {
+  if (!err) return false
+  const msg = (err.message || '').toLowerCase()
+  return (
+    err.code === 'PGRST205' ||
+    err.code === '42P01' ||
+    msg.includes('schema cache') ||
+    msg.includes('does not exist')
+  )
+}
 
-    const { data, count, error } = await query.order('expense_date', { ascending: false }).order('source_row', { ascending: true })
+function isValidCalendarDate(year: number, month: number, day: number): boolean {
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false
+  const d = new Date(Date.UTC(year, month - 1, day))
+  return d.getUTCFullYear() === year && d.getUTCMonth() === month - 1 && d.getUTCDate() === day
+}
 
-    if (!error && data && data.length > 0) {
-      return { expenses: data as VerifiedExpenseRecord[], total: count || data.length }
+/**
+ * Normalize and validate an expense date for PostgreSQL DATE storage.
+ * - Full dates (YYYY-MM-DD or DD/MM/YYYY or DD.MM.YYYY) -> exact ISO YYYY-MM-DD
+ * - Month-only asset dates (YYYY-MM or MM/YYYY) -> technical YYYY-MM-01 with raw_date = MM/YYYY
+ * - Empty/null -> allowed only when isAsset is true (isoDate: null, raw_date: 'NECOMPLETATĂ')
+ */
+export function normalizeFinancialDate(
+  input: string | null | undefined,
+  options: { allowEmpty?: boolean; allowMonthOnly?: boolean; fallbackYear?: number } = {}
+): { isoDate: string | null; rawDate: string; recordYear: number; recordMonth: number | null } {
+  const trimmed = (input || '').trim()
+  if (!trimmed || trimmed.toUpperCase() === 'NECOMPLETATĂ') {
+    if (options.allowEmpty) {
+      return {
+        isoDate: null,
+        rawDate: 'NECOMPLETATĂ',
+        recordYear: options.fallbackYear ?? new Date().getUTCFullYear(),
+        recordMonth: null,
+      }
     }
-  } catch (err) {
-    console.warn('Fallback to verified in-memory expenses dataset:', err)
+    throw new FinancialValidationError('Data tranzacției este obligatorie.')
   }
 
-  // Fallback / memory filter
-  let result = [...inMemoryExpenses]
+  // YYYY-MM-DD
+  let m = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (m) {
+    const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3])
+    if (!isValidCalendarDate(y, mo, d)) {
+      throw new FinancialValidationError(`Dată calendaristică invalidă: ${trimmed}`)
+    }
+    return {
+      isoDate: trimmed,
+      rawDate: `${String(d).padStart(2, '0')}/${String(mo).padStart(2, '0')}/${y}`,
+      recordYear: y,
+      recordMonth: mo,
+    }
+  }
+
+  // DD/MM/YYYY or DD.MM.YYYY
+  m = trimmed.match(/^(\d{1,2})[./](\d{1,2})[./](\d{4})$/)
+  if (m) {
+    const d = Number(m[1]), mo = Number(m[2]), y = Number(m[3])
+    if (!isValidCalendarDate(y, mo, d)) {
+      throw new FinancialValidationError(`Dată calendaristică invalidă: ${trimmed}`)
+    }
+    const iso = `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+    return {
+      isoDate: iso,
+      rawDate: `${String(d).padStart(2, '0')}/${String(mo).padStart(2, '0')}/${y}`,
+      recordYear: y,
+      recordMonth: mo,
+    }
+  }
+
+  // Month-only: YYYY-MM or MM/YYYY
+  if (options.allowMonthOnly) {
+    m = trimmed.match(/^(\d{4})-(\d{2})$/)
+    if (m) {
+      const y = Number(m[1]), mo = Number(m[2])
+      if (mo >= 1 && mo <= 12) {
+        return {
+          isoDate: `${y}-${String(mo).padStart(2, '0')}-01`,
+          rawDate: `${String(mo).padStart(2, '0')}/${y}`,
+          recordYear: y,
+          recordMonth: mo,
+        }
+      }
+    }
+    m = trimmed.match(/^(\d{1,2})[./](\d{4})$/)
+    if (m) {
+      const mo = Number(m[1]), y = Number(m[2])
+      if (mo >= 1 && mo <= 12) {
+        return {
+          isoDate: `${y}-${String(mo).padStart(2, '0')}-01`,
+          rawDate: `${String(mo).padStart(2, '0')}/${y}`,
+          recordYear: y,
+          recordMonth: mo,
+        }
+      }
+    }
+  }
+
+  throw new FinancialValidationError(`Format dată invalid: "${trimmed}". Folosește YYYY-MM-DD.`)
+}
+
+// Static read-only fallback dataset (used ONLY when financial tables are missing in Supabase)
+const staticExpensesFallback: VerifiedExpenseRecord[] = [...VERIFIED_FINANCIAL_EXPENSES]
+const staticIncomesFallback: VerifiedIncomeRecord[] = [...VERIFIED_FINANCIAL_INCOMES]
+
+export async function getExpenses(
+  filters?: ExpenseFilters
+): Promise<{ expenses: VerifiedExpenseRecord[]; total: number; source: 'database' | 'static_fallback'; fallbackReason?: string }> {
+  const admin = createAdminClient()
+  let query = admin.from('insurance_financial_expenses').select('*', { count: 'exact' })
+
+  if (filters?.category && filters.category !== 'ALL') {
+    const canonCat = normalizeExpenseCategory(filters.category)
+    query = query.eq('category', canonCat)
+  }
+  if (filters?.expenseType && filters.expenseType !== 'ALL') {
+    query = query.eq('expense_type', filters.expenseType)
+  }
+  if (filters?.supplier && filters.supplier !== 'ALL') {
+    const canonSup = normalizeExpenseSupplier(filters.supplier)
+    query = query.eq('supplier', canonSup)
+  }
+  if (filters?.isAsset !== undefined && filters.isAsset !== 'ALL') {
+    query = query.eq('is_asset', String(filters.isAsset) === 'true')
+  }
+  if (filters?.year && filters.year !== 'ALL') {
+    query = query.eq('record_year', Number(filters.year))
+  }
+  if (filters?.startDate) {
+    query = query.gte('expense_date', filters.startDate)
+  }
+  if (filters?.endDate) {
+    query = query.lte('expense_date', filters.endDate)
+  }
+  if (filters?.minAmount !== undefined) {
+    query = query.gte('total_amount', filters.minAmount)
+  }
+  if (filters?.maxAmount !== undefined) {
+    query = query.lte('total_amount', filters.maxAmount)
+  }
+  if (filters?.search) {
+    const term = `%${filters.search.trim()}%`
+    query = query.or(`description.ilike.${term},supplier.ilike.${term},category.ilike.${term},expense_type.ilike.${term},document_number.ilike.${term},observations.ilike.${term}`)
+  }
+
+  const { data, count, error } = await query.order('expense_date', { ascending: false }).order('source_row', { ascending: true })
+
+  if (!error) {
+    // Legitimate database result (including empty array []) — never mask with static dataset
+    return {
+      expenses: (data || []) as VerifiedExpenseRecord[],
+      total: count ?? (data ? data.length : 0),
+      source: 'database',
+    }
+  }
+
+  if (!isSchemaMissingError(error)) {
+    throw new FinancialPersistenceError(`Citirea cheltuielilor din baza de date a eșuat: ${error.message}`, 500, error.code)
+  }
+
+  const reason = `Explicit static fallback active (insurance_financial_expenses unavailable: ${error.code || error.message})`
+  console.warn(`[insurance-financial] ${reason}`)
+
+  // Explicit static read-only fallback when schema/table is missing
+  let result = [...staticExpensesFallback]
 
   if (filters?.category && filters.category !== 'ALL') {
     const canonCat = normalizeExpenseCategory(filters.category)
@@ -148,18 +279,20 @@ export async function getExpenses(filters?: ExpenseFilters): Promise<{ expenses:
     return a.source_row - b.source_row
   })
 
-  return { expenses: result, total: result.length }
+  return { expenses: result, total: result.length, source: 'static_fallback', fallbackReason: reason }
 }
 
 export async function getExpenseById(id: string): Promise<VerifiedExpenseRecord | null> {
-  try {
-    const admin = createAdminClient()
-    const { data, error } = await admin.from('insurance_financial_expenses').select('*').eq('id', id).single()
-    if (!error && data) return data as VerifiedExpenseRecord
-  } catch (err) {
-    console.warn('Expense DB fetch error:', err)
+  const admin = createAdminClient()
+  const { data, error } = await admin.from('insurance_financial_expenses').select('*').eq('id', id).maybeSingle()
+  if (!error) {
+    return (data as VerifiedExpenseRecord) || null
   }
-  return inMemoryExpenses.find((e) => e.id === id) || null
+  if (!isSchemaMissingError(error)) {
+    throw new FinancialPersistenceError(`Citirea cheltuielii a eșuat: ${error.message}`, 500, error.code)
+  }
+  console.warn(`[insurance-financial] Explicit static fallback active in getExpenseById: ${error.code || error.message}`)
+  return staticExpensesFallback.find((e) => e.id === id) || null
 }
 
 export async function createExpense(data: {
@@ -182,20 +315,42 @@ export async function createExpense(data: {
   monthly_depreciation?: number | null
   depreciation_method?: string | null
 }): Promise<VerifiedExpenseRecord> {
-  const row = inMemoryExpenses.length + 1
-  const recYear = data.expense_date ? parseInt(data.expense_date.slice(0, 4), 10) || 2026 : 2026
-  const recMonth = data.expense_date && data.expense_date.length >= 7 ? parseInt(data.expense_date.slice(5, 7), 10) || null : null
   const canonCat = normalizeExpenseCategory(data.category)
   const canonSup = normalizeExpenseSupplier(data.supplier)
-  const expenseType = data.expense_type || inferExpenseType(data.description, canonCat)
-  const fingerprint = generateExpenseFingerprint(row, data.expense_date || 'no-date', data.document_number || null, data.description, canonSup, data.total_amount)
+  const expenseType = (data.expense_type && data.expense_type.trim()) || inferExpenseType(data.description, canonCat)
+  const isAsset = data.is_asset ?? (canonCat === 'IT / ECHIPAMENTE' || expenseType === 'LAPTOP')
+
+  const parsedDate = normalizeFinancialDate(data.expense_date, {
+    allowEmpty: isAsset,
+    allowMonthOnly: isAsset,
+  })
+
+  const row = staticExpensesFallback.length + 1
+  const fingerprint = generateExpenseFingerprint(
+    row,
+    parsedDate.isoDate || 'no-date',
+    data.document_number || null,
+    data.description,
+    canonSup,
+    data.total_amount
+  )
   const idHash = crypto.createHash('md5').update(`exp-${fingerprint}-${Date.now()}`).digest('hex')
   const uuid = `${idHash.slice(0, 8)}-${idHash.slice(8, 12)}-4${idHash.slice(13, 16)}-a${idHash.slice(17, 20)}-${idHash.slice(20, 32)}`
 
-  const newRecord: VerifiedExpenseRecord = {
+  const annualDep =
+    data.annual_depreciation ??
+    (isAsset && data.annual_depreciation_rate
+      ? Math.round(data.total_amount * (data.annual_depreciation_rate / 100) * 100) / 100
+      : expenseType === 'LAPTOP'
+      ? Math.round(data.total_amount * 0.33 * 100) / 100
+      : null)
+  const monthlyDep =
+    data.monthly_depreciation ?? (annualDep !== null ? Math.round((annualDep / 12) * 100) / 100 : null)
+
+  const insertPayload = {
     id: uuid,
-    expense_date: data.expense_date || '',
-    raw_date: data.expense_date || 'NECOMPLETATĂ',
+    expense_date: parsedDate.isoDate,
+    raw_date: parsedDate.rawDate,
     document_number: data.document_number || null,
     description: data.description,
     category: canonCat,
@@ -207,39 +362,36 @@ export async function createExpense(data: {
     vat_amount: data.vat_amount ?? null,
     total_amount: data.total_amount,
     observations: data.observations || null,
-    is_asset: data.is_asset ?? (canonCat === 'IT / ECHIPAMENTE' || expenseType === 'LAPTOP'),
-    asset_name: data.asset_name || (expenseType === 'LAPTOP' ? data.description : null),
-    purchase_value: data.purchase_value ?? data.total_amount,
+    is_asset: isAsset,
+    asset_name: data.asset_name || (isAsset ? data.description : null),
+    purchase_value: data.purchase_value ?? (isAsset ? data.total_amount : null),
     depreciation_years: data.depreciation_years ?? (expenseType === 'LAPTOP' ? 3 : null),
     annual_depreciation_rate: data.annual_depreciation_rate ?? (expenseType === 'LAPTOP' ? 33 : null),
-    annual_depreciation: data.annual_depreciation ?? (expenseType === 'LAPTOP' ? Math.round((data.total_amount * 0.33) * 100) / 100 : null),
-    monthly_depreciation: data.monthly_depreciation ?? (expenseType === 'LAPTOP' ? Math.round((data.total_amount * 0.33 / 12) * 100) / 100 : null),
-    depreciation_method: data.depreciation_method ?? (expenseType === 'LAPTOP' ? 'STRAIGHT_LINE' : null),
-    source: 'manual',
+    annual_depreciation: annualDep,
+    monthly_depreciation: monthlyDep,
+    depreciation_method: data.depreciation_method ?? (isAsset && expenseType === 'LAPTOP' ? 'STRAIGHT_LINE' : null),
+    source: 'manual' as const,
     source_row: row,
-    source_file: data.is_asset ? 'ACHIZIȚII ACTIVE – CIF ASIGURĂRI 2026' : 'Manual Entry',
-    source_year_label: 2026,
-    record_year: recYear,
-    record_month: recMonth,
+    source_file: isAsset ? 'ACHIZIȚII ACTIVE – CIF ASIGURĂRI 2026' : 'Manual Entry',
+    source_year_label: parsedDate.recordYear,
+    record_year: parsedDate.recordYear,
+    record_month: parsedDate.recordMonth,
     year_discrepancy_flag: false,
     fingerprint,
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
   }
 
-  try {
-    const admin = createAdminClient()
-    const { data: dbData, error } = await admin.from('insurance_financial_expenses').insert(newRecord).select().single()
-    if (!error && dbData) {
-      inMemoryExpenses.unshift(dbData as VerifiedExpenseRecord)
-      return dbData as VerifiedExpenseRecord
-    }
-  } catch (err) {
-    console.warn('DB expense insert failed, saving in-memory:', err)
+  const admin = createAdminClient()
+  const { data: dbData, error } = await admin.from('insurance_financial_expenses').insert(insertPayload).select().single()
+  if (error || !dbData) {
+    const status = isSchemaMissingError(error) ? 503 : 500
+    throw new FinancialPersistenceError(
+      `Salvarea cheltuielii în baza de date a eșuat: ${error?.message || 'eroare necunoscută'}`,
+      status,
+      error?.code
+    )
   }
 
-  inMemoryExpenses.unshift(newRecord)
-  return newRecord
+  return dbData as VerifiedExpenseRecord
 }
 
 export async function updateExpense(
@@ -271,10 +423,24 @@ export async function updateExpense(
   const canonCat = data.category ? normalizeExpenseCategory(data.category) : existing.category
   const canonSup = data.supplier ? normalizeExpenseSupplier(data.supplier) : existing.supplier
   const expenseType = data.expense_type || (data.description ? inferExpenseType(data.description, canonCat) : existing.expense_type)
+  const isAsset = data.is_asset ?? existing.is_asset ?? false
 
-  const updated: VerifiedExpenseRecord = {
-    ...existing,
+  const dateUpdate: Record<string, unknown> = {}
+  if (data.expense_date !== undefined) {
+    const parsedDate = normalizeFinancialDate(data.expense_date, {
+      allowEmpty: isAsset,
+      allowMonthOnly: isAsset,
+      fallbackYear: existing.record_year,
+    })
+    dateUpdate.expense_date = parsedDate.isoDate
+    dateUpdate.raw_date = parsedDate.rawDate
+    dateUpdate.record_year = parsedDate.recordYear
+    dateUpdate.record_month = parsedDate.recordMonth
+  }
+
+  const updatePayload = {
     ...data,
+    ...dateUpdate,
     category: canonCat,
     raw_category: data.category || existing.raw_category,
     expense_type: expenseType,
@@ -283,68 +449,86 @@ export async function updateExpense(
     updated_at: new Date().toISOString(),
   }
 
-  try {
-    const admin = createAdminClient()
-    const { data: dbData, error } = await admin.from('insurance_financial_expenses').update(updated).eq('id', id).select().single()
-    if (!error && dbData) {
-      inMemoryExpenses = inMemoryExpenses.map((e) => (e.id === id ? (dbData as VerifiedExpenseRecord) : e))
-      return dbData as VerifiedExpenseRecord
-    }
-  } catch (err) {
-    console.warn('DB expense update failed, updating in-memory:', err)
+  const admin = createAdminClient()
+  const { data: dbData, error } = await admin
+    .from('insurance_financial_expenses')
+    .update(updatePayload)
+    .eq('id', id)
+    .select()
+    .single()
+
+  if (error || !dbData) {
+    const status = isSchemaMissingError(error) ? 503 : 500
+    throw new FinancialPersistenceError(
+      `Actualizarea cheltuielii în baza de date a eșuat: ${error?.message || 'eroare necunoscută'}`,
+      status,
+      error?.code
+    )
   }
 
-  inMemoryExpenses = inMemoryExpenses.map((e) => (e.id === id ? updated : e))
-  return updated
+  return dbData as VerifiedExpenseRecord
 }
 
 export async function deleteExpense(id: string): Promise<boolean> {
-  try {
-    const admin = createAdminClient()
-    await admin.from('insurance_financial_expenses').delete().eq('id', id)
-  } catch (err) {
-    console.warn('DB expense delete failed:', err)
+  const admin = createAdminClient()
+  const { error } = await admin.from('insurance_financial_expenses').delete().eq('id', id)
+  if (error) {
+    const status = isSchemaMissingError(error) ? 503 : 500
+    throw new FinancialPersistenceError(
+      `Ștergerea cheltuielii din baza de date a eșuat: ${error.message}`,
+      status,
+      error.code
+    )
   }
-  inMemoryExpenses = inMemoryExpenses.filter((e) => e.id !== id)
   return true
 }
 
-export async function getIncomes(filters?: IncomeFilters): Promise<{ incomes: VerifiedIncomeRecord[]; total: number }> {
-  try {
-    const admin = createAdminClient()
-    let query = admin.from('insurance_financial_income').select('*', { count: 'exact' })
+export async function getIncomes(
+  filters?: IncomeFilters
+): Promise<{ incomes: VerifiedIncomeRecord[]; total: number; source: 'database' | 'static_fallback'; fallbackReason?: string }> {
+  const admin = createAdminClient()
+  let query = admin.from('insurance_financial_income').select('*', { count: 'exact' })
 
-    if (filters?.insurer && filters.insurer !== 'ALL') {
-      query = query.ilike('insurer', filters.insurer)
-    }
-    if (filters?.insuranceType && filters.insuranceType !== 'ALL') {
-      query = query.ilike('insurance_type', filters.insuranceType)
-    }
-    if (filters?.year && filters.year !== 'ALL') {
-      query = query.eq('record_year', Number(filters.year))
-    }
-    if (filters?.startDate) {
-      query = query.gte('income_date', filters.startDate)
-    }
-    if (filters?.endDate) {
-      query = query.lte('income_date', filters.endDate)
-    }
-    if (filters?.search) {
-      const term = `%${filters.search.trim()}%`
-      query = query.or(`description.ilike.${term},insurer.ilike.${term},insurance_type.ilike.${term},document_number.ilike.${term},observations.ilike.${term}`)
-    }
-
-    const { data, count, error } = await query.order('income_date', { ascending: false }).order('source_row', { ascending: true })
-
-    if (!error && data && data.length > 0) {
-      return { incomes: data as VerifiedIncomeRecord[], total: count || data.length }
-    }
-  } catch (err) {
-    console.warn('Fallback to verified in-memory incomes dataset:', err)
+  if (filters?.insurer && filters.insurer !== 'ALL') {
+    query = query.ilike('insurer', filters.insurer)
+  }
+  if (filters?.insuranceType && filters.insuranceType !== 'ALL') {
+    query = query.ilike('insurance_type', filters.insuranceType)
+  }
+  if (filters?.year && filters.year !== 'ALL') {
+    query = query.eq('record_year', Number(filters.year))
+  }
+  if (filters?.startDate) {
+    query = query.gte('income_date', filters.startDate)
+  }
+  if (filters?.endDate) {
+    query = query.lte('income_date', filters.endDate)
+  }
+  if (filters?.search) {
+    const term = `%${filters.search.trim()}%`
+    query = query.or(`description.ilike.${term},insurer.ilike.${term},insurance_type.ilike.${term},document_number.ilike.${term},observations.ilike.${term}`)
   }
 
-  // Fallback / memory filter
-  let result = [...inMemoryIncomes]
+  const { data, count, error } = await query.order('income_date', { ascending: false }).order('source_row', { ascending: true })
+
+  if (!error) {
+    // Legitimate database result (including empty array []) — never mask with static dataset
+    return {
+      incomes: (data || []) as VerifiedIncomeRecord[],
+      total: count ?? (data ? data.length : 0),
+      source: 'database',
+    }
+  }
+
+  if (!isSchemaMissingError(error)) {
+    throw new FinancialPersistenceError(`Citirea încasărilor din baza de date a eșuat: ${error.message}`, 500, error.code)
+  }
+
+  const reason = `Explicit static fallback active (insurance_financial_income unavailable: ${error.code || error.message})`
+  console.warn(`[insurance-financial] ${reason}`)
+
+  // Explicit static read-only fallback when schema/table is missing
+  let result = [...staticIncomesFallback]
 
   if (filters?.insurer && filters.insurer !== 'ALL') {
     result = result.filter((i) => i.insurer && i.insurer.toLowerCase() === filters.insurer!.toLowerCase())
@@ -375,18 +559,20 @@ export async function getIncomes(filters?: IncomeFilters): Promise<{ incomes: Ve
 
   result.sort((a, b) => b.income_date.localeCompare(a.income_date) || (a.source_row - b.source_row))
 
-  return { incomes: result, total: result.length }
+  return { incomes: result, total: result.length, source: 'static_fallback', fallbackReason: reason }
 }
 
 export async function getIncomeById(id: string): Promise<VerifiedIncomeRecord | null> {
-  try {
-    const admin = createAdminClient()
-    const { data, error } = await admin.from('insurance_financial_income').select('*').eq('id', id).single()
-    if (!error && data) return data as VerifiedIncomeRecord
-  } catch (err) {
-    console.warn('Income DB fetch error:', err)
+  const admin = createAdminClient()
+  const { data, error } = await admin.from('insurance_financial_income').select('*').eq('id', id).maybeSingle()
+  if (!error) {
+    return (data as VerifiedIncomeRecord) || null
   }
-  return inMemoryIncomes.find((i) => i.id === id) || null
+  if (!isSchemaMissingError(error)) {
+    throw new FinancialPersistenceError(`Citirea încasării a eșuat: ${error.message}`, 500, error.code)
+  }
+  console.warn(`[insurance-financial] Explicit static fallback active in getIncomeById: ${error.code || error.message}`)
+  return staticIncomesFallback.find((i) => i.id === id) || null
 }
 
 export async function createIncome(data: {
@@ -401,17 +587,20 @@ export async function createIncome(data: {
   tax_1_percent?: number | null
   observations?: string | null
 }): Promise<VerifiedIncomeRecord> {
-  const row = inMemoryIncomes.length + 1
-  const recYear = parseInt(data.income_date.slice(0, 4), 10) || 2026
+  const parsedDate = normalizeFinancialDate(data.income_date, {
+    allowEmpty: false,
+    allowMonthOnly: false,
+  })
+  const row = staticIncomesFallback.length + 1
   const tax = data.tax_1_percent !== undefined && data.tax_1_percent !== null ? data.tax_1_percent : Number((data.commission_received * 0.01).toFixed(4))
-  const fingerprint = generateIncomeFingerprint(row, data.income_date, data.description, data.commission_received, tax)
+  const fingerprint = generateIncomeFingerprint(row, parsedDate.isoDate!, data.description, data.commission_received, tax)
   const idHash = crypto.createHash('md5').update(`inc-${fingerprint}-${Date.now()}`).digest('hex')
   const uuid = `${idHash.slice(0, 8)}-${idHash.slice(8, 12)}-4${idHash.slice(13, 16)}-a${idHash.slice(17, 20)}-${idHash.slice(20, 32)}`
 
-  const newRecord: VerifiedIncomeRecord = {
+  const insertPayload = {
     id: uuid,
-    income_date: data.income_date,
-    raw_date: data.income_date,
+    income_date: parsedDate.isoDate!,
+    raw_date: parsedDate.rawDate,
     document_number: data.document_number || null,
     description: data.description,
     insurance_type: data.insurance_type || null,
@@ -421,30 +610,28 @@ export async function createIncome(data: {
     commission_received: data.commission_received,
     tax_1_percent: tax,
     observations: data.observations || null,
-    source: 'manual',
+    source: 'manual' as const,
     source_row: row,
     source_file: 'Manual Entry',
-    source_year_label: recYear,
-    record_year: recYear,
+    source_year_label: parsedDate.recordYear,
+    record_year: parsedDate.recordYear,
+    record_month: parsedDate.recordMonth,
     year_discrepancy_flag: false,
     fingerprint,
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
   }
 
-  try {
-    const admin = createAdminClient()
-    const { data: dbData, error } = await admin.from('insurance_financial_income').insert(newRecord).select().single()
-    if (!error && dbData) {
-      inMemoryIncomes.unshift(dbData as VerifiedIncomeRecord)
-      return dbData as VerifiedIncomeRecord
-    }
-  } catch (err) {
-    console.warn('DB income insert failed, saving in-memory:', err)
+  const admin = createAdminClient()
+  const { data: dbData, error } = await admin.from('insurance_financial_income').insert(insertPayload).select().single()
+  if (error || !dbData) {
+    const status = isSchemaMissingError(error) ? 503 : 500
+    throw new FinancialPersistenceError(
+      `Salvarea încasării în baza de date a eșuat: ${error?.message || 'eroare necunoscută'}`,
+      status,
+      error?.code
+    )
   }
 
-  inMemoryIncomes.unshift(newRecord)
-  return newRecord
+  return dbData as VerifiedIncomeRecord
 }
 
 export async function updateIncome(
@@ -465,9 +652,21 @@ export async function updateIncome(
   const existing = await getIncomeById(id)
   if (!existing) return null
 
-  const updated: VerifiedIncomeRecord = {
-    ...existing,
+  const dateUpdate: Record<string, unknown> = {}
+  if (data.income_date !== undefined) {
+    const parsedDate = normalizeFinancialDate(data.income_date, {
+      allowEmpty: false,
+      allowMonthOnly: false,
+    })
+    dateUpdate.income_date = parsedDate.isoDate!
+    dateUpdate.raw_date = parsedDate.rawDate
+    dateUpdate.record_year = parsedDate.recordYear
+    dateUpdate.record_month = parsedDate.recordMonth
+  }
+
+  const updatePayload = {
     ...data,
+    ...dateUpdate,
     tax_1_percent:
       data.tax_1_percent !== undefined && data.tax_1_percent !== null
         ? data.tax_1_percent
@@ -477,29 +676,37 @@ export async function updateIncome(
     updated_at: new Date().toISOString(),
   }
 
-  try {
-    const admin = createAdminClient()
-    const { data: dbData, error } = await admin.from('insurance_financial_income').update(updated).eq('id', id).select().single()
-    if (!error && dbData) {
-      inMemoryIncomes = inMemoryIncomes.map((i) => (i.id === id ? (dbData as VerifiedIncomeRecord) : i))
-      return dbData as VerifiedIncomeRecord
-    }
-  } catch (err) {
-    console.warn('DB income update failed, updating in-memory:', err)
+  const admin = createAdminClient()
+  const { data: dbData, error } = await admin
+    .from('insurance_financial_income')
+    .update(updatePayload)
+    .eq('id', id)
+    .select()
+    .single()
+
+  if (error || !dbData) {
+    const status = isSchemaMissingError(error) ? 503 : 500
+    throw new FinancialPersistenceError(
+      `Actualizarea încasării în baza de date a eșuat: ${error?.message || 'eroare necunoscută'}`,
+      status,
+      error?.code
+    )
   }
 
-  inMemoryIncomes = inMemoryIncomes.map((i) => (i.id === id ? updated : i))
-  return updated
+  return dbData as VerifiedIncomeRecord
 }
 
 export async function deleteIncome(id: string): Promise<boolean> {
-  try {
-    const admin = createAdminClient()
-    await admin.from('insurance_financial_income').delete().eq('id', id)
-  } catch (err) {
-    console.warn('DB income delete failed:', err)
+  const admin = createAdminClient()
+  const { error } = await admin.from('insurance_financial_income').delete().eq('id', id)
+  if (error) {
+    const status = isSchemaMissingError(error) ? 503 : 500
+    throw new FinancialPersistenceError(
+      `Ștergerea încasării din baza de date a eșuat: ${error.message}`,
+      status,
+      error.code
+    )
   }
-  inMemoryIncomes = inMemoryIncomes.filter((i) => i.id !== id)
   return true
 }
 
