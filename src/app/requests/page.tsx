@@ -1,12 +1,22 @@
 import { getPublicRequests } from '@/lib/db/requests'
 import { PublicLayout } from '@/components/layout/public/PublicLayout'
 import { RequestInquiryForm } from '@/components/RequestInquiryForm'
+import { getServerPublicLang } from '@/lib/i18n/server-lang'
+import { redactPotentialPiiText, getPublicPropertyTypeLabel } from '@/lib/utils/public-catalog'
 import { Search } from 'lucide-react'
 import Link from 'next/link'
+import type { Metadata } from 'next'
+
+export const metadata: Metadata = {
+  title: 'Cereri de Achiziție | Cristian Văduva',
+  description: 'Mandate anonimizate de achiziție imobiliară și căutări active ale clienților.',
+  alternates: { canonical: '/requests' },
+}
 
 export const dynamic = 'force-dynamic'
 
 export default async function PublicRequestsPage() {
+  const lang = await getServerPublicLang()
   let requests: Array<{
     id: string
     title?: string | null
@@ -33,15 +43,15 @@ export default async function PublicRequestsPage() {
   }
 
   return (
-    <PublicLayout>
+    <PublicLayout lang={lang}>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-12">
         {/* Editorial Hero Header */}
         <div className="max-w-3xl space-y-4">
           <div className="inline-flex items-center gap-2 px-3 py-1 bg-slate-100 rounded-full text-xs font-semibold text-slate-800 tracking-wide uppercase">
-            <span>Verified Buyer Mandates</span>
+            <span>{lang === 'ro' ? 'Mandate Anonimizate' : 'Anonymized Mandates'}</span>
           </div>
           <h1 className="font-serif text-3xl sm:text-5xl font-bold tracking-tight text-slate-950">
-            Active Client Property Searches
+            {lang === 'ro' ? 'Cereri Active de Achiziție' : 'Active Buyer Mandates'}
           </h1>
           <p className="text-base sm:text-lg text-slate-600 leading-relaxed">
             Represented private buyers and institutional investors with committed capital actively acquiring residential and commercial assets.
@@ -168,7 +178,10 @@ export default async function PublicRequestsPage() {
                   )}
 
                   {/* Matching Property Lead Submission Box */}
-                  <RequestInquiryForm requestId={req.id} requestTitle={req.title || 'Cerere Client'} />
+                  <RequestInquiryForm
+                    requestId={req.id}
+                    requestTitle={redactPotentialPiiText(req.title) || getPublicPropertyTypeLabel(req.property_type, lang)}
+                  />
                 </div>
               ))}
             </div>

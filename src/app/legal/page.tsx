@@ -170,11 +170,11 @@ export default function LegalHubPage() {
             <div>
               <span className="text-slate-400 block font-semibold uppercase tracking-wider text-[10px]">Privacy &amp; Direct Contact</span>
               <div className="space-y-0.5 mt-0.5">
-                <a href={SITE_CONFIG.contact.primaryEmail.mailto} className="font-mono text-white hover:text-brand-gold-300 block transition">
-                  {SITE_CONFIG.contact.primaryEmail.address}
-                </a>
-                <a href={SITE_CONFIG.contact.publicEmail.mailto} className="text-slate-300 hover:text-white block transition text-[11px]">
-                  {SITE_CONFIG.contact.publicEmail.address}
+                <Link href="/contact" className="text-white hover:text-slate-200 block transition underline underline-offset-4">
+                  Secure Privacy Request Form
+                </Link>
+                <a href={SITE_CONFIG.contact.primaryPhone.tel} className="font-mono text-slate-300 hover:text-white block transition text-[11px]">
+                  {SITE_CONFIG.contact.primaryPhone.display}
                 </a>
               </div>
               <p className="text-slate-400 text-[10px]">Direct Data Subject Requests</p>

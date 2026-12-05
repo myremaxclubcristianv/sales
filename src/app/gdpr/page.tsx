@@ -41,7 +41,7 @@ export default function GdprRightsPage() {
             Ghidul și Procedurile pentru Exercitarea Drepturilor GDPR
           </p>
           <p className="text-xs text-slate-400 font-mono">
-            Direct Data Protection Contact: {SITE_CONFIG.contact.publicEmail.address}
+            Direct Data Protection Contact: {SITE_CONFIG.contact.primaryPhone.display}
           </p>
         </div>
 
@@ -70,10 +70,10 @@ export default function GdprRightsPage() {
               You have the right to obtain confirmation as to whether or not your personal data is being processed by the Controller, and where that is the case, access to the personal data and the specific processing parameters (purposes, categories, recipients, retention period, and source).
             </p>
             <div className="p-3 bg-slate-50 rounded-xl text-xs text-slate-600">
-              <strong>How to request:</strong> Send an email to{' '}
-              <a href={SITE_CONFIG.contact.publicEmail.mailto} className="text-blue-600 underline">
-                {SITE_CONFIG.contact.publicEmail.address}
-              </a>{' '}
+              <strong>How to request:</strong> Submit a request via our{' '}
+              <Link href="/contact" className="text-blue-600 underline">
+                secure contact form
+              </Link>{' '}
               with the subject &quot;GDPR Data Access Request&quot;. We will provide an electronic copy of your records free of charge.
             </div>
           </div>
@@ -174,14 +174,14 @@ export default function GdprRightsPage() {
 
           <div className="pt-2 text-xs space-y-2 text-slate-300">
             <p>
-              <strong>Email:</strong>{' '}
-              <a href={SITE_CONFIG.contact.primaryEmail.mailto} className="text-brand-gold-400 underline font-mono mr-2">
-                {SITE_CONFIG.contact.primaryEmail.address}
-              </a>
+              <strong>Secure Portal:</strong>{' '}
+              <Link href="/contact" className="text-white underline mr-2">
+                Formular Securizat de Solicitare GDPR
+              </Link>
               <span className="text-slate-400">
-                (sau{' '}
-                <a href={SITE_CONFIG.contact.publicEmail.mailto} className="text-blue-400 underline font-mono">
-                  {SITE_CONFIG.contact.publicEmail.address}
+                (sau WhatsApp:{' '}
+                <a href={SITE_CONFIG.contact.whatsapp.url} target="_blank" rel="noopener noreferrer" className="text-emerald-400 underline font-mono">
+                  {SITE_CONFIG.contact.whatsapp.display}
                 </a>
                 )
               </span>

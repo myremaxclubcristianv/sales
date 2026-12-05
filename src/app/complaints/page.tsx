@@ -63,15 +63,15 @@ export default function ComplaintsPage() {
             <div className="bg-white p-6 rounded-xl border border-brand-neutral-300 shadow-sm space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
                 <div>
-                  <span className="text-xs font-semibold uppercase text-brand-neutral-500 block mb-1">Email Sesizări Confidențialitate</span>
-                  <a href={`mailto:${SITE_CONFIG.contact.publicEmail.address}?subject=Sesizare%20GDPR`} className="font-semibold text-brand-gold-600 hover:underline">
-                    {SITE_CONFIG.contact.publicEmail.address}
-                  </a>
+                  <span className="text-xs font-semibold uppercase text-brand-neutral-500 block mb-1">Formular Sesizări Confidențialitate</span>
+                  <Link href="/contact" className="font-semibold text-brand-gold-600 hover:underline">
+                    Trimite Sesizare Confidențialitate Online
+                  </Link>
                 </div>
                 <div>
-                  <span className="text-xs font-semibold uppercase text-brand-neutral-500 block mb-1">Email Direct</span>
-                  <a href={`mailto:${SITE_CONFIG.contact.primaryEmail.address}?subject=Sesizare%20GDPR`} className="font-semibold text-brand-gold-600 hover:underline">
-                    {SITE_CONFIG.contact.primaryEmail.address}
+                  <span className="text-xs font-semibold uppercase text-brand-neutral-500 block mb-1">Telefon &amp; WhatsApp Direct</span>
+                  <a href={SITE_CONFIG.contact.primaryPhone.tel} className="font-semibold text-brand-gold-600 hover:underline">
+                    {SITE_CONFIG.contact.primaryPhone.display}
                   </a>
                 </div>
               </div>

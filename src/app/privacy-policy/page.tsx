@@ -60,15 +60,10 @@ export default function PrivacyPolicyPage() {
               <p><strong className="text-slate-900 font-semibold">Operator:</strong> {SITE_CONFIG.name}</p>
               <p><strong className="text-slate-900 font-semibold">Professional Role:</strong> {SITE_CONFIG.positioning.role}</p>
               <p><strong className="text-slate-900 font-semibold">Location / Jurisdiction:</strong> {SITE_CONFIG.location.full}</p>
-              <p><strong className="text-slate-900 font-semibold">Privacy Inquiries Email:</strong>{' '}
-                <a href={SITE_CONFIG.contact.publicEmail.mailto} className="text-blue-600 underline hover:text-blue-800">
-                  {SITE_CONFIG.contact.publicEmail.address}
-                </a>
-              </p>
-              <p><strong className="text-slate-900 font-semibold">Direct Email:</strong>{' '}
-                <a href={SITE_CONFIG.contact.primaryEmail.mailto} className="text-blue-600 underline hover:text-blue-800">
-                  {SITE_CONFIG.contact.primaryEmail.address}
-                </a>
+              <p><strong className="text-slate-900 font-semibold">Confidential Inquiries:</strong>{' '}
+                <Link href="/contact" className="text-blue-600 underline hover:text-blue-800">
+                  Secure Contact &amp; Privacy Form
+                </Link>
               </p>
               <p><strong className="text-slate-900 font-semibold">Primary Contact Phone:</strong> {SITE_CONFIG.contact.primaryPhone.display}</p>
             </div>
@@ -179,13 +174,13 @@ export default function PrivacyPolicyPage() {
                 <strong className="text-slate-900">Hosting &amp; Edge Infrastructure:</strong> Vercel Inc. (hosting and edge compute, operating under Standard Contractual Clauses and EU-US Data Privacy Framework).
               </li>
               <li>
-                <strong className="text-slate-900">Database &amp; Storage Vaults:</strong> Supabase Inc. (PostgreSQL database architecture with Row-Level Security, AES-256 encrypted at-rest storage in EU regions).
+                <strong className="text-slate-900">Database &amp; Cloud Storage:</strong> Supabase Inc. (EU-region encrypted database and access-controlled storage).
               </li>
               <li>
-                <strong className="text-slate-900">Internal Operational Notifications (Telegram Alert Channel):</strong> When an inbound contact form or property inquiry is submitted, a minimized summary alert (limited strictly to submitter name, contact method, inquiry message excerpt, and timestamp) is forwarded via secure HTTPS API to the operator&apos;s private Telegram notification channel for real-time response coordination. No CRM records, private documents, or sensitive financial data are transmitted.
+                <strong className="text-slate-900">Internal Operational Notifications:</strong> When an inbound contact form or property inquiry is submitted, a minimized summary alert is dispatched to the operator for timely response coordination.
               </li>
               <li>
-                <strong className="text-slate-900">Transaction Partners (Upon Explicit Mandate Only):</strong> Licensed Public Notaries (Notari Publici), Romanian banking institutions (for credit brokerage applications), and registered insurance underwriting partners (for policy issuance).
+                <strong className="text-slate-900">Transaction Partners (Upon Explicit Mandate Only):</strong> Licensed Public Notaries (Notari Publici), Romanian banking institutions (for credit brokerage applications), and authorized insurance partners (for policy issuance).
               </li>
             </ul>
           </section>
@@ -267,9 +262,9 @@ export default function PrivacyPolicyPage() {
             </p>
             <ul className="list-disc pl-5 space-y-2">
               <li>End-to-end transport encryption via TLS 1.3 / HTTPS with Strict Transport Security (HSTS).</li>
-              <li>Granular Row-Level Security (RLS) policies isolating private client records from public queries.</li>
-              <li>Strict private document vault access controls with time-limited signed download URLs.</li>
-              <li>Continuous bot detection, honeypot filters, and automated rate limiting on public intake endpoints.</li>
+              <li>Access-controlled isolation separating public website listings from confidential client records.</li>
+              <li>Restricted document access controls with time-limited download links.</li>
+              <li>Bot detection, honeypot filters, and rate limiting on public intake endpoints.</li>
             </ul>
           </section>
 
@@ -279,15 +274,14 @@ export default function PrivacyPolicyPage() {
               8. How to Submit Privacy Requests &amp; Complaints
             </h2>
             <p>
-              To exercise any of your data protection rights, transmit a written request to the Controller via email:
+              To exercise any of your data protection rights, transmit a written request via our secure contact form:
             </p>
             <div className="p-5 rounded-2xl bg-slate-900 text-white space-y-2 not-prose font-sans text-xs">
               <p className="font-bold text-sm text-white">Privacy Request Desk:</p>
               <p className="text-slate-300">
-                Email:{' '}
-                <a href={SITE_CONFIG.contact.publicEmail.mailto} className="text-blue-400 underline font-mono">
-                  {SITE_CONFIG.contact.publicEmail.address}
-                </a>
+                <Link href="/contact" className="text-blue-400 underline font-medium">
+                  Submit a Privacy / GDPR Request Online
+                </Link>
               </p>
               <p className="text-slate-400 text-[11px]">
                 Requests are processed free of charge within 30 calendar days as stipulated by Article 12(3) GDPR.

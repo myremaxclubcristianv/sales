@@ -136,34 +136,18 @@ export default function ContactPage() {
                   </div>
                 </div>
 
-                {/* Primary & Public Email */}
+                {/* Secure Consultation Channel */}
                 <div className="flex items-start gap-3.5">
                   <div className="w-8 h-8 rounded-xl bg-white/10 flex items-center justify-center shrink-0 text-slate-300">
                     <Mail className="w-4 h-4" />
                   </div>
-                  <div className="space-y-1">
-                    <div>
-                      <span className="text-slate-400 block font-semibold uppercase tracking-wider text-[10px]">
-                        Public Advisory Inquiries
-                      </span>
-                      <a
-                        href={SITE_CONFIG.contact.publicEmail.mailto}
-                        className="text-sm font-semibold text-white hover:text-slate-300 transition"
-                      >
-                        {SITE_CONFIG.contact.publicEmail.address}
-                      </a>
-                    </div>
-                    <div>
-                      <span className="text-slate-400 block font-semibold uppercase tracking-wider text-[10px]">
-                        Primary Direct Email
-                      </span>
-                      <a
-                        href={SITE_CONFIG.contact.primaryEmail.mailto}
-                        className="text-xs font-mono text-slate-300 hover:text-white transition"
-                      >
-                        {SITE_CONFIG.contact.primaryEmail.address}
-                      </a>
-                    </div>
+                  <div>
+                    <span className="text-slate-400 block font-semibold uppercase tracking-wider text-[10px]">
+                      Confidential Correspondence
+                    </span>
+                    <p className="text-xs text-slate-200 leading-relaxed mt-0.5">
+                      Folosiți formularul securizat din stânga sau linia directă WhatsApp pentru solicitări imobiliare, evaluări de proprietăți, asigurări ori finanțare.
+                    </p>
                   </div>
                 </div>
 

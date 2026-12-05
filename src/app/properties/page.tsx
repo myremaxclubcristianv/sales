@@ -1,9 +1,26 @@
 import React from 'react'
 import Link from 'next/link'
+import type { Metadata } from 'next'
 import { PublicLayout } from '@/components/layout/public/PublicLayout'
 import { getPublicProperties, type PropertyFilterParams } from '@/lib/db/properties'
 import { getMediaUrl } from '@/lib/utils/media'
+import { getServerPublicLang } from '@/lib/i18n/server-lang'
+import {
+  isQualifiedPublicListing,
+  getPublicPropertyTypeLabel,
+  getPortfolioAttributionLabel,
+} from '@/lib/utils/public-catalog'
+import { Building2 } from 'lucide-react'
 import type { Database } from '@/types'
+
+export const metadata: Metadata = {
+  title: 'Proprietăți & Portofoliu | Cristian Văduva',
+  description:
+    'Selecție verificată de proprietăți rezidențiale și comerciale, cu reprezentare directă și listări partenere.',
+  alternates: {
+    canonical: '/properties',
+  },
+}
 
 type PublicPropertyItem = {
   id: string
@@ -47,6 +64,7 @@ interface PageProps {
 
 export default async function PublicPropertiesPage(props: PageProps) {
   const searchParams = await props.searchParams
+  const lang = await getServerPublicLang()
   const type = searchParams?.type || ''
   const location = searchParams?.location || ''
   const minPrice = searchParams?.minPrice ? parseFloat(searchParams.minPrice) : undefined
@@ -68,24 +86,27 @@ export default async function PublicPropertiesPage(props: PageProps) {
   let properties: PublicPropertyItem[] = []
   try {
     const data = await getPublicProperties(filterParams)
-    properties = (data as unknown as PublicPropertyItem[]) || []
+    const raw = (data as unknown as PublicPropertyItem[]) || []
+    properties = raw.filter((item) => isQualifiedPublicListing(item))
   } catch (err) {
     console.error('Error loading public properties:', err)
   }
 
   return (
-    <PublicLayout>
+    <PublicLayout lang={lang}>
       <div className="bg-slate-50 border-b border-slate-200/80 py-12 sm:py-16">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="max-w-3xl">
             <span className="text-xs font-semibold uppercase tracking-widest text-slate-500">
-              Curated Portfolio
+              {lang === 'ro' ? 'Portofoliu Selectat' : 'Curated Portfolio'}
             </span>
             <h1 className="font-serif text-3xl sm:text-5xl font-bold tracking-tight text-slate-950 mt-2">
-              Featured Properties &amp; Estates
+              {lang === 'ro' ? 'Proprietăți & Oportunități Verificate' : 'Verified Properties & Opportunities'}
             </h1>
             <p className="text-sm sm:text-base text-slate-600 mt-3 leading-relaxed">
-              Explore our vetted collection of prime residential properties, penthouses, and private estates across Romania and Spain.
+              {lang === 'ro'
+                ? 'Selecție de proprietăți rezidențiale și comerciale din portofoliul direct și rețeaua parteneră Chestertons / Top Estate Team.'
+                : 'Selected residential and commercial properties from our direct portfolio and Chestertons / Top Estate Team partner network.'}
             </p>
           </div>
 
@@ -99,27 +120,27 @@ export default async function PublicPropertiesPage(props: PageProps) {
                   : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200/80'
               }`}
             >
-              All Collections
+              {lang === 'ro' ? 'Toate Colecțiile' : 'All Collections'}
             </Link>
             <Link
               href="/properties?portfolio=PERSONAL"
-              className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 ${
+              className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all ${
                 portfolio === 'PERSONAL'
                   ? 'bg-slate-950 text-white shadow-xs'
                   : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200/80'
               }`}
             >
-              <span>★</span> My Portfolio (Direct)
+              {lang === 'ro' ? 'Reprezentare Directă' : 'Direct Representation'}
             </Link>
             <Link
               href="/properties?portfolio=CHESTERTONS"
-              className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 ${
+              className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all ${
                 portfolio === 'CHESTERTONS'
-                  ? 'bg-blue-900 text-white shadow-xs'
+                  ? 'bg-slate-900 text-white shadow-xs'
                   : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200/80'
               }`}
             >
-              <span>🏛️</span> Chestertons Partner Portfolio
+              {lang === 'ro' ? 'Portofoliu Partener (Chestertons)' : 'Partner Portfolio (Chestertons)'}
             </Link>
           </div>
         </div>
@@ -191,25 +212,34 @@ export default async function PublicPropertiesPage(props: PageProps) {
           </form>
         </div>
 
-        {/* Listings Output */}
-        <div className="flex items-center justify-between mb-6">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">
-            Showing {properties.length} Available Listing{properties.length === 1 ? '' : 's'}
-          </p>
-        </div>
+        {properties.length > 0 && (
+          <div className="flex items-center justify-between mb-6">
+            <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">
+              {lang === 'ro'
+                ? `${properties.length} proprietăți verificate`
+                : `Showing ${properties.length} verified listing${properties.length === 1 ? '' : 's'}`}
+            </p>
+          </div>
+        )}
 
         {properties.length === 0 ? (
           <div className="text-center py-20 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
-            <span className="text-4xl block mb-3">🏡</span>
-            <h3 className="font-serif text-xl font-bold text-slate-900">No Listings Match Your Search</h3>
+            <div className="w-12 h-12 rounded-2xl bg-slate-200/70 text-slate-700 flex items-center justify-center mx-auto mb-3">
+              <Building2 className="w-6 h-6" aria-hidden="true" />
+            </div>
+            <h2 className="font-serif text-xl font-bold text-slate-900">
+              {lang === 'ro' ? 'Nicio proprietate nu corespunde filtrării' : 'No Listings Match Your Search'}
+            </h2>
             <p className="text-xs text-slate-500 max-w-md mx-auto mt-1 leading-relaxed">
-              We frequently handle confidential off-market assets that are not listed publicly. Contact our private advisory desk for bespoke placements.
+              {lang === 'ro'
+                ? 'Multe oportunități sunt gestionate confidențial, în afara listărilor publice. Contactați-ne pentru o selecție personalizată.'
+                : 'Many opportunities are handled confidentially off-market. Contact us for a tailored property shortlist.'}
             </p>
             <Link
               href="/contact"
               className="inline-block mt-6 px-6 py-2.5 bg-slate-950 text-white text-xs font-semibold uppercase tracking-wider rounded-lg hover:bg-slate-800 transition-colors"
             >
-              Inquire About Off-Market Properties
+              {lang === 'ro' ? 'Solicită Selecție Personalizată' : 'Request Tailored Shortlist'}
             </Link>
           </div>
         ) : (
@@ -218,54 +248,40 @@ export default async function PublicPropertiesPage(props: PageProps) {
               const primaryMedia = prop.media?.find((m) => m.is_primary) || prop.media?.[0]
               const displayPrice = prop.public_price_visibility && prop.price
                 ? `${prop.price.toLocaleString()} ${prop.currency}`
-                : 'Price Upon Request'
+                : lang === 'ro' ? 'Preț la Cerere' : 'Price Upon Request'
+              const attribution = getPortfolioAttributionLabel(prop.portfolio_type, lang)
 
               return (
                 <Link
                   key={prop.id}
                   href={`/properties/${prop.slug}`}
-                  className="group block bg-white rounded-2xl border border-slate-200/80 overflow-hidden hover:border-slate-300 hover:shadow-lg transition-all duration-200 flex flex-col"
+                  className="group bg-white rounded-2xl border border-slate-200/80 overflow-hidden hover:border-slate-300 hover:shadow-lg transition-all duration-200 flex flex-col"
                 >
                   <div className="relative h-64 bg-slate-950 overflow-hidden flex items-center justify-center text-slate-500">
-                    {primaryMedia ? (
+                    {primaryMedia && (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={getMediaUrl(primaryMedia.file_path)}
                         alt={prop.title}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                       />
-                    ) : (
-                      <div className="text-center p-4">
-                        <span className="text-4xl block mb-1">🏛️</span>
-                        <span className="text-xs text-slate-400">Exclusive Representation</span>
-                      </div>
                     )}
                     <div className="absolute top-3 left-3">
                       <span className="px-2.5 py-1 text-[11px] font-semibold bg-white/95 text-slate-900 rounded-md backdrop-blur-xs uppercase tracking-wider">
-                        {prop.type}
+                        {getPublicPropertyTypeLabel(prop.type, lang)}
                       </span>
-                    </div>
-                    <div className="absolute top-3 right-3">
-                      {prop.portfolio_type === 'PERSONAL' ? (
-                        <span className="px-2.5 py-1 text-[11px] font-bold bg-slate-950/90 text-white rounded-md backdrop-blur-xs uppercase tracking-wider">
-                          My Portfolio
-                        </span>
-                      ) : (
-                        <span className="px-2.5 py-1 text-[11px] font-bold bg-blue-900/90 text-white rounded-md backdrop-blur-xs uppercase tracking-wider">
-                          Chestertons
-                        </span>
-                      )}
                     </div>
                   </div>
 
                   <div className="p-6 flex-1 flex flex-col justify-between">
                     <div>
                       <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                        {prop.area} · {prop.public_location_visibility ? prop.location : 'Prime Location'}
+                        {prop.area} · {prop.public_location_visibility ? prop.location : (lang === 'ro' ? 'Zonă Confidențială' : 'Discreet Location')}
                       </p>
-                      <h3 className="font-serif text-lg font-bold text-slate-950 group-hover:text-blue-600 transition-colors mt-1 line-clamp-1">
+                      <h2 className="font-serif text-lg font-bold text-slate-950 group-hover:text-slate-700 transition-colors mt-1 line-clamp-1">
                         {prop.title}
-                      </h3>
+                      </h2>
+                      <p className="text-[11px] text-slate-500 mt-1">{attribution.badge}</p>
 
                       <div className="flex items-center gap-4 text-xs text-slate-600 mt-4 pt-4 border-t border-slate-100">
                         {prop.bedrooms && (

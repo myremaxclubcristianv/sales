@@ -1,0 +1,4 @@
+Contact: https://sales.cristianvaduva.com/contact
+Expires: 2027-12-05T23:59:59.000Z
+Preferred-Languages: ro, en
+Canonical: https://sales.cristianvaduva.com/.well-known/security.txt

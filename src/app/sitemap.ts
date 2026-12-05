@@ -1,5 +1,6 @@
 import { MetadataRoute } from 'next'
 import { getPublicProperties } from '@/lib/db/properties'
+import { isQualifiedPublicListing } from '@/lib/utils/public-catalog'
 
 export const dynamic = 'force-dynamic'
 
@@ -102,7 +103,19 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   try {
     const properties = await getPublicProperties()
-    const propertyRoutes: MetadataRoute.Sitemap = properties.map((prop: { slug: string; created_at: string }) => ({
+    const qualified = (properties as Array<{
+      id: string
+      title: string | null
+      slug: string
+      type: string | null
+      location: string | null
+      area: string | null
+      property_status: string | null
+      created_at: string
+      media?: Array<{ id: string; file_path: string }> | null
+    }>).filter((prop) => isQualifiedPublicListing(prop))
+
+    const propertyRoutes: MetadataRoute.Sitemap = qualified.map((prop) => ({
       url: `${baseUrl}/properties/${prop.slug}`,
       lastModified: new Date(prop.created_at),
       changeFrequency: 'weekly',

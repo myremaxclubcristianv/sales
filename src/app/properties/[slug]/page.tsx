@@ -6,6 +6,13 @@ import { PublicLayout } from '@/components/layout/public/PublicLayout'
 import { getPublicPropertyBySlug } from '@/lib/db/properties'
 import { getMediaUrl } from '@/lib/utils/media'
 import { PropertyInquiryForm } from '@/components/PropertyInquiryForm'
+import { getServerPublicLang } from '@/lib/i18n/server-lang'
+import {
+  isQualifiedPublicListing,
+  getPublicPropertyTypeLabel,
+  getPortfolioAttributionLabel,
+} from '@/lib/utils/public-catalog'
+import { MapPin, ShieldCheck, ArrowUpRight } from 'lucide-react'
 import type { Database } from '@/types'
 
 type PublicPropertyDetail = {
@@ -45,27 +52,29 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
   const params = await props.params
   const data = await getPublicPropertyBySlug(params.slug)
   if (!data) {
-    return { title: 'Property Not Found | Văduva & Partners' }
+    return { title: 'Proprietate Indisponibilă | Cristian Văduva' }
   }
 
   const prop = data as unknown as PublicPropertyDetail
   const displayPrice = prop.public_price_visibility && prop.price
     ? `${prop.price.toLocaleString()} ${prop.currency}`
-    : 'Price Upon Request'
+    : 'Preț la Cerere'
 
   const primaryMedia = prop.media?.find((m) => m.is_primary) || prop.media?.[0]
   const ogImageUrl = primaryMedia ? getMediaUrl(primaryMedia.file_path) : undefined
+  const qualified = isQualifiedPublicListing(prop)
 
   return {
-    title: `${prop.title} | ${prop.area} | Văduva & Partners`,
+    title: `${prop.title} | ${prop.area} | Cristian Văduva`,
     description: prop.description
       ? prop.description.slice(0, 160)
-      : `Luxury ${prop.type} in ${prop.area}, ${prop.location}. ${displayPrice}.`,
+      : `${prop.type} în ${prop.area}, ${prop.location}. ${displayPrice}.`,
+    robots: qualified ? undefined : { index: false, follow: true },
     alternates: {
       canonical: `https://sales.cristianvaduva.com/properties/${prop.slug}`,
     },
     openGraph: {
-      title: `${prop.title} | Văduva & Partners`,
+      title: `${prop.title} | Cristian Văduva`,
       description: prop.description ? prop.description.slice(0, 160) : undefined,
       url: `https://sales.cristianvaduva.com/properties/${prop.slug}`,
       type: 'website',
@@ -76,6 +85,7 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
 
 export default async function PropertyDetailPage(props: PageProps) {
   const params = await props.params
+  const lang = await getServerPublicLang()
   const data = await getPublicPropertyBySlug(params.slug)
 
   if (!data) {
@@ -83,16 +93,17 @@ export default async function PropertyDetailPage(props: PageProps) {
   }
 
   const prop = data as unknown as PublicPropertyDetail
+  const attribution = getPortfolioAttributionLabel(prop.portfolio_type, lang)
   const displayPrice = prop.public_price_visibility && prop.price
     ? `${prop.price.toLocaleString()} ${prop.currency}`
-    : 'Price Upon Request'
+    : lang === 'ro' ? 'Preț la Cerere' : 'Price Upon Request'
 
   const mediaList = prop.media || []
   const primaryMedia = mediaList.find((m) => m.is_primary) || mediaList[0]
   const galleryMedia = mediaList.filter((m) => m.id !== primaryMedia?.id)
 
   return (
-    <PublicLayout>
+    <PublicLayout lang={lang}>
       {/* Breadcrumb Header */}
       <div className="bg-slate-50 border-b border-slate-200/80 py-4">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between text-xs text-slate-500">
@@ -116,23 +127,18 @@ export default async function PropertyDetailPage(props: PageProps) {
           <div className="max-w-3xl">
             <div className="flex items-center gap-2 mb-2">
               <span className="text-xs font-semibold uppercase tracking-widest text-slate-500">
-                {prop.type} · {prop.area}
+                {getPublicPropertyTypeLabel(prop.type, lang)} · {prop.area}
               </span>
-              {prop.portfolio_type === 'PERSONAL' ? (
-                <span className="px-2 py-0.5 text-[11px] font-bold bg-slate-900 text-white rounded-md uppercase tracking-wider">
-                  ★ My Portfolio (Direct)
-                </span>
-              ) : (
-                <span className="px-2 py-0.5 text-[11px] font-bold bg-blue-900 text-white rounded-md uppercase tracking-wider">
-                  🏛️ Chestertons Partner Listing
-                </span>
-              )}
+              <span className="px-2.5 py-0.5 text-[11px] font-semibold bg-slate-900 text-white rounded-md uppercase tracking-wider">
+                {attribution.badge}
+              </span>
             </div>
             <h1 className="font-serif text-3xl sm:text-5xl font-bold tracking-tight text-slate-950 mt-1">
               {prop.title}
             </h1>
-            <p className="text-sm sm:text-base text-slate-600 mt-2">
-              📍 {prop.public_location_visibility ? `${prop.location}, ${prop.area}` : prop.area}
+            <p className="text-sm sm:text-base text-slate-600 mt-2 inline-flex items-center gap-1.5">
+              <MapPin className="w-4 h-4 text-slate-400" aria-hidden="true" />
+              <span>{prop.public_location_visibility ? `${prop.location}, ${prop.area}` : prop.area}</span>
             </p>
           </div>
 
@@ -174,8 +180,8 @@ export default async function PropertyDetailPage(props: PageProps) {
               </div>
             ))}
             {galleryMedia.length < 2 && (
-              <div className="flex-1 bg-slate-900 flex items-center justify-center text-slate-500 text-xs font-mono">
-                Văduva &amp; Partners Private Collection
+              <div className="flex-1 bg-slate-900 flex items-center justify-center text-slate-400 text-xs font-mono">
+                Cristian Văduva Private Advisory
               </div>
             )}
           </div>
@@ -250,37 +256,39 @@ export default async function PropertyDetailPage(props: PageProps) {
 
             {/* Private Advisory Guarantee */}
             <div className="p-6 rounded-2xl border border-slate-200 bg-white shadow-xs flex items-start gap-4">
-              <div className="w-10 h-10 bg-slate-950 text-white rounded-xl flex items-center justify-center font-bold flex-shrink-0">
-                ★
+              <div className="w-10 h-10 bg-slate-950 text-white rounded-xl flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-5 h-5" aria-hidden="true" />
               </div>
               <div>
-                <h4 className="font-bold text-sm text-slate-950">Discreet Private Advisory</h4>
+                <h3 className="font-bold text-sm text-slate-950">
+                  {lang === 'ro' ? 'Consultanță & Transparență' : 'Discreet Private Advisory'}
+                </h3>
                 <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                  Every acquisition and viewing is conducted under strict confidentiality. We provide full cadastral verification, legal diligence, and structured negotiation assistance.
+                  {attribution.disclaimer}
                 </p>
               </div>
             </div>
           </div>
 
-          {/* Right Col: Inquiry Form & Chestertons CTA */}
+          {/* Right Col: Inquiry Form & Partner Link */}
           <div className="lg:col-span-1 space-y-6">
             <div className="sticky top-28 space-y-6">
               {prop.portfolio_type === 'CHESTERTONS' && prop.source_url && (
-                <div className="p-5 rounded-2xl border border-blue-200 bg-blue-50/50 shadow-2xs">
-                  <div className="flex items-center gap-2 text-xs font-bold text-blue-900 uppercase tracking-wider mb-2">
-                    <span>🏛️</span> Chestertons Partner Listing
+                <div className="p-5 rounded-2xl border border-slate-200 bg-slate-50 shadow-2xs">
+                  <div className="text-xs font-bold text-slate-900 uppercase tracking-wider mb-2">
+                    {attribution.badge}
                   </div>
-                  <p className="text-xs text-blue-800 leading-relaxed mb-4">
-                    Represented through the Chestertons / Top Estate Team international network. Access the original listing record on HomeFind.
+                  <p className="text-xs text-slate-600 leading-relaxed mb-4">
+                    {attribution.disclaimer}
                   </p>
                   <a
                     href={prop.source_url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 bg-blue-900 text-white rounded-xl text-xs font-semibold uppercase tracking-wider hover:bg-blue-800 transition-colors shadow-xs"
+                    className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 bg-slate-900 text-white rounded-xl text-xs font-semibold uppercase tracking-wider hover:bg-slate-800 transition-colors shadow-xs"
                   >
-                    <span>View Original Listing</span>
-                    <span className="text-sm">↗</span>
+                    <span>{lang === 'ro' ? 'Vezi Listarea Originală' : 'View Original Listing'}</span>
+                    <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
                   </a>
                 </div>
               )}

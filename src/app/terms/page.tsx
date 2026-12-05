@@ -57,7 +57,7 @@ export default function TermsPage() {
             <div className="text-sm bg-white p-4 rounded-lg border border-brand-neutral-200 space-y-1">
               <div><strong>Operator:</strong> Cristian Văduva</div>
               <div><strong>Locație:</strong> București, România</div>
-              <div><strong>Email contact:</strong> <a href={`mailto:${SITE_CONFIG.contact.publicEmail.address}`} className="text-brand-gold-600 hover:underline">{SITE_CONFIG.contact.publicEmail.address}</a></div>
+              <div><strong>Canal contact:</strong> <Link href="/contact" className="text-brand-gold-600 hover:underline">Formular Securizat de Contact</Link></div>
               <div><strong>Telefon:</strong> <a href={SITE_CONFIG.contact.primaryPhone.tel} className="text-brand-gold-600 hover:underline">{SITE_CONFIG.contact.primaryPhone.display}</a></div>
             </div>
             <p className="text-sm text-brand-neutral-600 mt-4">
@@ -187,10 +187,12 @@ export default function TermsPage() {
                 Formular de Contact
               </Link>
               <a
-                href={`mailto:${SITE_CONFIG.contact.publicEmail.address}`}
+                href={SITE_CONFIG.contact.whatsapp.url}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="inline-flex items-center px-5 py-2.5 rounded-lg bg-brand-neutral-100 text-brand-neutral-900 text-sm font-semibold hover:bg-brand-neutral-200 transition-colors border border-brand-neutral-300"
               >
-                Scrie-ne pe Email
+                WhatsApp Direct
               </a>
             </div>
           </section>

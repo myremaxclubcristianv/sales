@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Geist, Geist_Mono } from "next/font/google";
 import VisitorTracker from "@/components/analytics/VisitorTracker";
+import { getServerPublicLang } from "@/lib/i18n/server-lang";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -14,30 +15,48 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://sales.cristianvaduva.com";
+
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || 'https://sales.cristianvaduva.com'),
+  metadataBase: new URL(SITE_URL),
   title: {
-    default: "Cristian Văduva | Luxury Real Estate, Insurance & Capital Advisory",
+    default: "Cristian Văduva | Private Real Estate, Insurance & Financial Advisory",
     template: "%s | Cristian Văduva",
   },
-  description: "Private real estate brokerage, insurance asset protection, and mortgage credit structuring across Bucharest, Monaco, and Dubai.",
+  description:
+    "Consultanță imobiliară privată, reprezentare exclusivă, intermediere în asigurări și consultanță de creditare în București și piețele internaționale partenere.",
   alternates: {
-    canonical: './',
+    canonical: "./",
+    languages: {
+      ro: `${SITE_URL}?lang=ro`,
+      en: `${SITE_URL}?lang=en`,
+      "x-default": SITE_URL,
+    },
   },
   openGraph: {
-    title: "Cristian Văduva | Luxury Real Estate, Insurance & Capital Advisory",
-    description: "Private real estate brokerage, insurance asset protection, and mortgage credit structuring across Bucharest, Monaco, and Dubai.",
-    url: "https://sales.cristianvaduva.com",
-    siteName: "Cristian Văduva Real Estate & Advisory",
-    locale: "en_US",
+    title: "Cristian Văduva | Private Real Estate, Insurance & Financial Advisory",
+    description:
+      "Consultanță imobiliară privată, reprezentare exclusivă, intermediere în asigurări și consultanță de creditare.",
+    url: SITE_URL,
+    siteName: "Cristian Văduva Private Advisory",
+    locale: "ro_RO",
+    alternateLocale: ["en_US"],
     type: "website",
+  },
+  twitter: {
+    card: "summary",
+    title: "Cristian Văduva | Private Advisory",
+    description:
+      "Consultanță imobiliară privată, intermediere în asigurări și consultanță financiară.",
   },
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  const lang = await getServerPublicLang();
+
   return (
     <html
-      lang="en"
+      lang={lang}
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">

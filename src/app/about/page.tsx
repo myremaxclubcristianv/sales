@@ -86,11 +86,11 @@ export default function AboutPage() {
               </li>
               <li className="flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span>30-Day Proactive Renewal Radar</span>
+                <span>Insurance &amp; Asset Protection</span>
               </li>
               <li className="flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span>Institutional Risk Underwriting</span>
+                <span>Comparative Carrier Intermediation</span>
               </li>
             </ul>
           </div>
@@ -136,35 +136,20 @@ export default function AboutPage() {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 pt-4 border-t border-slate-800 text-xs">
-            {/* Primary Direct Email */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 pt-4 border-t border-slate-800 text-xs">
+            {/* Secure Contact Form */}
             <div className="p-4 bg-slate-900/80 rounded-2xl border border-slate-800 space-y-1.5">
-              <div className="flex items-center gap-2 text-brand-gold-400 font-bold text-[11px] uppercase tracking-wider">
+              <div className="flex items-center gap-2 text-slate-200 font-bold text-[11px] uppercase tracking-wider">
                 <Mail className="w-3.5 h-3.5" />
-                <span>Primary Direct Email</span>
+                <span>Secure Consultation Desk</span>
               </div>
-              <a
-                href={SITE_CONFIG.contact.primaryEmail.mailto}
-                className="text-white hover:text-brand-gold-300 font-mono text-xs block truncate transition font-medium"
+              <Link
+                href="/contact"
+                className="text-white hover:text-slate-300 text-xs block transition font-medium underline underline-offset-4"
               >
-                {SITE_CONFIG.contact.primaryEmail.address}
-              </a>
-              <p className="text-[10px] text-slate-400">Direct personal advisory inbox</p>
-            </div>
-
-            {/* Public Advisory Email */}
-            <div className="p-4 bg-slate-900/80 rounded-2xl border border-slate-800 space-y-1.5">
-              <div className="flex items-center gap-2 text-slate-400 font-bold text-[11px] uppercase tracking-wider">
-                <Mail className="w-3.5 h-3.5" />
-                <span>Advisory Inquiries</span>
-              </div>
-              <a
-                href={SITE_CONFIG.contact.publicEmail.mailto}
-                className="text-slate-200 hover:text-white text-xs block truncate transition"
-              >
-                {SITE_CONFIG.contact.publicEmail.address}
-              </a>
-              <p className="text-[10px] text-slate-400">Public correspondence desk</p>
+                Submit Confidential Inquiry
+              </Link>
+              <p className="text-[10px] text-slate-400">Encrypted web intake without public email exposure</p>
             </div>
 
             {/* Primary RO Phone */}
@@ -226,7 +211,7 @@ export default function AboutPage() {
             <div className="space-y-2">
               <span className="font-bold text-sm text-white">Verified Data &amp; Discretion</span>
               <p className="text-slate-400">
-                Every property listing and mandate is verified. Sensitive client financial parameters are strictly isolated in private CRM vaults.
+                Client parameters and mandate documentation are handled confidentially under GDPR and strict need-to-know access principles.
               </p>
             </div>
             <div className="space-y-2">

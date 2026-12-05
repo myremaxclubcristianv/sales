@@ -156,7 +156,7 @@ export default function MarketingConsentPage() {
               </div>
               <div className="flex items-start gap-3">
                 <span className="font-bold text-brand-gold-400">2.</span>
-                <span><strong>Email simplu:</strong> Trimiteți un mesaj cu subiectul „Dezabonare Marketing” la adresa <a href={`mailto:${SITE_CONFIG.contact.publicEmail.address}?subject=Dezabonare%20Marketing`} className="text-brand-gold-400 underline">{SITE_CONFIG.contact.publicEmail.address}</a>.</span>
+                <span><strong>Formular Securizat:</strong> Trimiteți o solicitare cu mențiunea „Dezabonare Marketing” prin <Link href="/contact" className="text-brand-gold-400 underline">formularul de contact</Link>.</span>
               </div>
               <div className="flex items-start gap-3">
                 <span className="font-bold text-brand-gold-400">3.</span>

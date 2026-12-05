@@ -80,16 +80,10 @@ export default function ImprintPage() {
             </h2>
             <div className="space-y-3 text-sm sm:text-base">
               <p>
-                <strong>Email Contact General:</strong>{' '}
-                <a href={`mailto:${SITE_CONFIG.contact.publicEmail.address}`} className="text-brand-gold-600 font-semibold hover:underline">
-                  {SITE_CONFIG.contact.publicEmail.address}
-                </a>
-              </p>
-              <p>
-                <strong>Email Direct / Confidențial:</strong>{' '}
-                <a href={`mailto:${SITE_CONFIG.contact.primaryEmail.address}`} className="text-brand-gold-600 font-semibold hover:underline">
-                  {SITE_CONFIG.contact.primaryEmail.address}
-                </a>
+                <strong>Contact Online Securizat:</strong>{' '}
+                <Link href="/contact" className="text-brand-gold-600 font-semibold hover:underline">
+                  Formular de Contact &amp; Consultanță
+                </Link>
               </p>
               <p>
                 <strong>Telefon România:</strong>{' '}
