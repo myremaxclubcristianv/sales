@@ -7,7 +7,8 @@
 -- 1. Create table for Insurance Financial Expenses
 CREATE TABLE IF NOT EXISTS public.insurance_financial_expenses (
   id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
-  expense_date DATE NOT NULL,
+  -- Nullable DATE to support assets with month-only or incomplete source dates (raw_date preserves exact source string)
+  expense_date DATE,
   raw_date TEXT,
   document_number TEXT,
   description TEXT NOT NULL,
@@ -72,86 +73,190 @@ CREATE INDEX IF NOT EXISTS idx_fin_income_insurer ON public.insurance_financial_
 CREATE INDEX IF NOT EXISTS idx_fin_income_type ON public.insurance_financial_income(insurance_type);
 CREATE INDEX IF NOT EXISTS idx_fin_income_fingerprint ON public.insurance_financial_income(fingerprint);
 
--- 4. Enable Row Level Security (Strictly Private Financial Data)
+-- 4. Enable Row Level Security (Strictly Private Financial Data) & Explicit Table Grants
 ALTER TABLE public.insurance_financial_expenses ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.insurance_financial_income ENABLE ROW LEVEL SECURITY;
 
--- 5. RLS Policies: Authenticated Admin Access ONLY. Deny Public/Anon Access.
+REVOKE ALL ON TABLE public.insurance_financial_expenses FROM PUBLIC, anon;
+REVOKE ALL ON TABLE public.insurance_financial_income FROM PUBLIC, anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.insurance_financial_expenses TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.insurance_financial_income TO authenticated;
+GRANT ALL ON TABLE public.insurance_financial_expenses TO service_role;
+GRANT ALL ON TABLE public.insurance_financial_income TO service_role;
+
+-- 5. RLS Policies: Strictly restricted to ADMIN and AGENT roles (matching CRM authorization model) + explicit anon deny.
+DROP POLICY IF EXISTS "Deny anonymous access to financial expenses" ON public.insurance_financial_expenses;
+CREATE POLICY "Deny anonymous access to financial expenses"
+  ON public.insurance_financial_expenses
+  FOR ALL
+  TO anon
+  USING (false)
+  WITH CHECK (false);
+
 DROP POLICY IF EXISTS "Authenticated users can view financial expenses" ON public.insurance_financial_expenses;
-CREATE POLICY "Authenticated users can view financial expenses"
+DROP POLICY IF EXISTS "Admins and agents can view financial expenses" ON public.insurance_financial_expenses;
+CREATE POLICY "Admins and agents can view financial expenses"
   ON public.insurance_financial_expenses
   FOR SELECT
   TO authenticated
-  USING (true);
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.profiles
+      WHERE id = auth.uid() AND role IN ('ADMIN', 'AGENT')
+    )
+  );
 
 DROP POLICY IF EXISTS "Authenticated users can insert financial expenses" ON public.insurance_financial_expenses;
-CREATE POLICY "Authenticated users can insert financial expenses"
+DROP POLICY IF EXISTS "Admins and agents can insert financial expenses" ON public.insurance_financial_expenses;
+CREATE POLICY "Admins and agents can insert financial expenses"
   ON public.insurance_financial_expenses
   FOR INSERT
   TO authenticated
-  WITH CHECK (true);
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.profiles
+      WHERE id = auth.uid() AND role IN ('ADMIN', 'AGENT')
+    )
+  );
 
 DROP POLICY IF EXISTS "Authenticated users can update financial expenses" ON public.insurance_financial_expenses;
-CREATE POLICY "Authenticated users can update financial expenses"
+DROP POLICY IF EXISTS "Admins and agents can update financial expenses" ON public.insurance_financial_expenses;
+CREATE POLICY "Admins and agents can update financial expenses"
   ON public.insurance_financial_expenses
   FOR UPDATE
   TO authenticated
-  USING (true)
-  WITH CHECK (true);
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.profiles
+      WHERE id = auth.uid() AND role IN ('ADMIN', 'AGENT')
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.profiles
+      WHERE id = auth.uid() AND role IN ('ADMIN', 'AGENT')
+    )
+  );
 
 DROP POLICY IF EXISTS "Authenticated users can delete financial expenses" ON public.insurance_financial_expenses;
-CREATE POLICY "Authenticated users can delete financial expenses"
+DROP POLICY IF EXISTS "Admins and agents can delete financial expenses" ON public.insurance_financial_expenses;
+CREATE POLICY "Admins and agents can delete financial expenses"
   ON public.insurance_financial_expenses
   FOR DELETE
   TO authenticated
-  USING (true);
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.profiles
+      WHERE id = auth.uid() AND role IN ('ADMIN', 'AGENT')
+    )
+  );
+
+DROP POLICY IF EXISTS "Service role full access to financial expenses" ON public.insurance_financial_expenses;
+CREATE POLICY "Service role full access to financial expenses"
+  ON public.insurance_financial_expenses
+  FOR ALL
+  TO service_role
+  USING (true)
+  WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Deny anonymous access to financial income" ON public.insurance_financial_income;
+CREATE POLICY "Deny anonymous access to financial income"
+  ON public.insurance_financial_income
+  FOR ALL
+  TO anon
+  USING (false)
+  WITH CHECK (false);
 
 DROP POLICY IF EXISTS "Authenticated users can view financial income" ON public.insurance_financial_income;
-CREATE POLICY "Authenticated users can view financial income"
+DROP POLICY IF EXISTS "Admins and agents can view financial income" ON public.insurance_financial_income;
+CREATE POLICY "Admins and agents can view financial income"
   ON public.insurance_financial_income
   FOR SELECT
   TO authenticated
-  USING (true);
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.profiles
+      WHERE id = auth.uid() AND role IN ('ADMIN', 'AGENT')
+    )
+  );
 
 DROP POLICY IF EXISTS "Authenticated users can insert financial income" ON public.insurance_financial_income;
-CREATE POLICY "Authenticated users can insert financial income"
+DROP POLICY IF EXISTS "Admins and agents can insert financial income" ON public.insurance_financial_income;
+CREATE POLICY "Admins and agents can insert financial income"
   ON public.insurance_financial_income
   FOR INSERT
   TO authenticated
-  WITH CHECK (true);
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.profiles
+      WHERE id = auth.uid() AND role IN ('ADMIN', 'AGENT')
+    )
+  );
 
 DROP POLICY IF EXISTS "Authenticated users can update financial income" ON public.insurance_financial_income;
-CREATE POLICY "Authenticated users can update financial income"
+DROP POLICY IF EXISTS "Admins and agents can update financial income" ON public.insurance_financial_income;
+CREATE POLICY "Admins and agents can update financial income"
   ON public.insurance_financial_income
   FOR UPDATE
   TO authenticated
-  USING (true)
-  WITH CHECK (true);
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.profiles
+      WHERE id = auth.uid() AND role IN ('ADMIN', 'AGENT')
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.profiles
+      WHERE id = auth.uid() AND role IN ('ADMIN', 'AGENT')
+    )
+  );
 
 DROP POLICY IF EXISTS "Authenticated users can delete financial income" ON public.insurance_financial_income;
-CREATE POLICY "Authenticated users can delete financial income"
+DROP POLICY IF EXISTS "Admins and agents can delete financial income" ON public.insurance_financial_income;
+CREATE POLICY "Admins and agents can delete financial income"
   ON public.insurance_financial_income
   FOR DELETE
   TO authenticated
-  USING (true);
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.profiles
+      WHERE id = auth.uid() AND role IN ('ADMIN', 'AGENT')
+    )
+  );
 
--- 6. Trigger to update updated_at timestamp
-CREATE OR REPLACE FUNCTION update_financial_timestamp()
-RETURNS TRIGGER AS $$
+DROP POLICY IF EXISTS "Service role full access to financial income" ON public.insurance_financial_income;
+CREATE POLICY "Service role full access to financial income"
+  ON public.insurance_financial_income
+  FOR ALL
+  TO service_role
+  USING (true)
+  WITH CHECK (true);
+
+-- 6. Hardened trigger function to update updated_at timestamp
+CREATE OR REPLACE FUNCTION public.update_financial_timestamp()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
 BEGIN
-  NEW.updated_at = NOW();
+  NEW.updated_at = pg_catalog.now();
   RETURN NEW;
 END;
-$$ LANGUAGE plpgsql;
+$$;
+
+REVOKE ALL ON FUNCTION public.update_financial_timestamp() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.update_financial_timestamp() TO authenticated, service_role;
 
 DROP TRIGGER IF EXISTS trg_update_financial_expenses ON public.insurance_financial_expenses;
 CREATE TRIGGER trg_update_financial_expenses
   BEFORE UPDATE ON public.insurance_financial_expenses
   FOR EACH ROW
-  EXECUTE FUNCTION update_financial_timestamp();
+  EXECUTE FUNCTION public.update_financial_timestamp();
 
 DROP TRIGGER IF EXISTS trg_update_financial_income ON public.insurance_financial_income;
 CREATE TRIGGER trg_update_financial_income
   BEFORE UPDATE ON public.insurance_financial_income
   FOR EACH ROW
-  EXECUTE FUNCTION update_financial_timestamp();
+  EXECUTE FUNCTION public.update_financial_timestamp();

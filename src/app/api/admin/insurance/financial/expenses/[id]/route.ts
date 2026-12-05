@@ -1,6 +1,20 @@
 import { NextResponse } from 'next/server'
-import { getExpenseById, updateExpense, deleteExpense } from '@/lib/db/insurance-financial'
-import { createClient } from '@/lib/supabase/server'
+import {
+  getExpenseById,
+  updateExpense,
+  deleteExpense,
+  FinancialValidationError,
+  FinancialPersistenceError,
+} from '@/lib/db/insurance-financial'
+import { requireAdminSession } from '@/lib/auth/admin-auth'
+
+function toErrorResponse(error: unknown, fallback: string) {
+  if (error instanceof FinancialValidationError || error instanceof FinancialPersistenceError) {
+    return NextResponse.json({ error: error.message }, { status: error.status })
+  }
+  const message = error instanceof Error ? error.message : fallback
+  return NextResponse.json({ error: message }, { status: 500 })
+}
 
 interface RouteContext {
   params: Promise<{ id: string }>
@@ -8,11 +22,8 @@ interface RouteContext {
 
 export async function GET(request: Request, context: RouteContext) {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
 
     const { id } = await context.params
     const expense = await getExpenseById(id)
@@ -29,11 +40,8 @@ export async function GET(request: Request, context: RouteContext) {
 
 export async function PUT(request: Request, context: RouteContext) {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
 
     const { id } = await context.params
     const body = await request.json()
@@ -43,11 +51,20 @@ export async function PUT(request: Request, context: RouteContext) {
     if (body.document_number !== undefined) updateData.document_number = body.document_number
     if (body.description !== undefined) updateData.description = body.description
     if (body.category !== undefined) updateData.category = body.category
+    if (body.expense_type !== undefined) updateData.expense_type = body.expense_type
     if (body.supplier !== undefined) updateData.supplier = body.supplier
     if (body.net_amount !== undefined) updateData.net_amount = parseFloat(body.net_amount)
     if (body.vat_amount !== undefined) updateData.vat_amount = body.vat_amount !== null ? parseFloat(body.vat_amount) : null
     if (body.total_amount !== undefined) updateData.total_amount = parseFloat(body.total_amount)
     if (body.observations !== undefined) updateData.observations = body.observations
+    if (body.is_asset !== undefined) updateData.is_asset = Boolean(body.is_asset)
+    if (body.asset_name !== undefined) updateData.asset_name = body.asset_name
+    if (body.purchase_value !== undefined) updateData.purchase_value = body.purchase_value !== null ? parseFloat(body.purchase_value) : null
+    if (body.depreciation_years !== undefined) updateData.depreciation_years = body.depreciation_years !== null ? parseInt(body.depreciation_years, 10) : null
+    if (body.annual_depreciation_rate !== undefined) updateData.annual_depreciation_rate = body.annual_depreciation_rate !== null ? parseFloat(body.annual_depreciation_rate) : null
+    if (body.annual_depreciation !== undefined) updateData.annual_depreciation = body.annual_depreciation !== null ? parseFloat(body.annual_depreciation) : null
+    if (body.monthly_depreciation !== undefined) updateData.monthly_depreciation = body.monthly_depreciation !== null ? parseFloat(body.monthly_depreciation) : null
+    if (body.depreciation_method !== undefined) updateData.depreciation_method = body.depreciation_method
 
     const updated = await updateExpense(id, updateData)
     if (!updated) {
@@ -56,24 +73,19 @@ export async function PUT(request: Request, context: RouteContext) {
 
     return NextResponse.json(updated)
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Failed to update expense'
-    return NextResponse.json({ error: message }, { status: 500 })
+    return toErrorResponse(error, 'Failed to update expense')
   }
 }
 
 export async function DELETE(request: Request, context: RouteContext) {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
 
     const { id } = await context.params
     const success = await deleteExpense(id)
     return NextResponse.json({ success })
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Failed to delete expense'
-    return NextResponse.json({ error: message }, { status: 500 })
+    return toErrorResponse(error, 'Failed to delete expense')
   }
 }

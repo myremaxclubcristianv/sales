@@ -10,13 +10,23 @@ export const metadata = {
 }
 
 export default async function ChestertonsRequestsPage() {
-  const { requests } = await getChestertonsRequests({ pageSize: 300 })
-  const metrics = await getChestertonsMetrics()
+  const [{ requests, total, page, pageSize, totalPages, persistence }, metrics] = await Promise.all([
+    getChestertonsRequests({ page: 1, pageSize: 25 }),
+    getChestertonsMetrics(),
+  ])
 
   return (
     <PrivateLayout>
       <div className="max-w-7xl mx-auto pb-12">
-        <ChestertonsRequestsView initialRequests={requests} metrics={metrics} />
+        <ChestertonsRequestsView
+          initialRequests={requests}
+          initialTotal={total}
+          initialPage={page}
+          initialPageSize={pageSize}
+          initialTotalPages={totalPages}
+          metrics={metrics}
+          persistence={persistence}
+        />
       </div>
     </PrivateLayout>
   )
