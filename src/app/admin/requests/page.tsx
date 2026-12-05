@@ -14,10 +14,25 @@ export const dynamic = 'force-dynamic'
 
 export default async function AdminRequestsPage(props: PageProps) {
   const searchParams = await props.searchParams
-  const requests = await getRequests({
+  const requests = (await getRequests({
     status: searchParams.status,
     propertyType: searchParams.property_type,
-  })
+  })) as Array<{
+    id: string
+    title?: string | null
+    status: string
+    public_visibility?: boolean | null
+    created_at: string
+    property_type?: string | null
+    budget_min?: number | null
+    budget_max?: number | null
+    currency?: string | null
+    bedrooms?: number | null
+    preferred_locations?: string[] | null
+    locations?: string[] | null
+    buyer?: unknown
+    client?: { first_name?: string | null; last_name?: string | null; phone?: string | null } | null
+  }>
 
   return (
     <PrivateLayout>

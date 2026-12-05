@@ -32,18 +32,21 @@ CREATE INDEX IF NOT EXISTS idx_chestertons_activities_created_at ON public.chest
 ALTER TABLE public.chestertons_request_activities ENABLE ROW LEVEL SECURITY;
 
 -- RLS Policies
+DROP POLICY IF EXISTS "Authenticated users can view chestertons request activities" ON public.chestertons_request_activities;
 CREATE POLICY "Authenticated users can view chestertons request activities"
   ON public.chestertons_request_activities
   FOR SELECT
   TO authenticated
   USING (true);
 
+DROP POLICY IF EXISTS "Authenticated users can insert chestertons request activities" ON public.chestertons_request_activities;
 CREATE POLICY "Authenticated users can insert chestertons request activities"
   ON public.chestertons_request_activities
   FOR INSERT
   TO authenticated
   WITH CHECK (true);
 
+DROP POLICY IF EXISTS "Authenticated users can update chestertons request activities" ON public.chestertons_request_activities;
 CREATE POLICY "Authenticated users can update chestertons request activities"
   ON public.chestertons_request_activities
   FOR UPDATE
@@ -51,8 +54,10 @@ CREATE POLICY "Authenticated users can update chestertons request activities"
   USING (true)
   WITH CHECK (true);
 
+DROP POLICY IF EXISTS "Deny anonymous access to chestertons request activities" ON public.chestertons_request_activities;
 CREATE POLICY "Deny anonymous access to chestertons request activities"
   ON public.chestertons_request_activities
   FOR ALL
   TO anon
   USING (false);
+

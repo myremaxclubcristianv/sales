@@ -5,20 +5,19 @@ import {
   getInsuranceCompanyActivities,
   addInsuranceCompanyActivity,
 } from '@/lib/db/insurance-companies'
+import { requireAdminSession } from '@/lib/auth/admin-auth'
 import { createClient as createServerClient } from '@/lib/supabase/server'
+import { recordAuditEvent } from '@/lib/db/audit'
 
 export const dynamic = 'force-dynamic'
 
 export async function GET(
-  request: Request,
+  _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const supabase = await createServerClient()
-    const { data: { user }, error: authError } = await supabase.auth.getUser()
-    if (authError || !user) {
-      return NextResponse.json({ error: 'Unauthorized: Autentificare necesară.' }, { status: 401 })
-    }
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
 
     const { id } = await params
     const company = await getInsuranceCompanyById(id)
@@ -40,11 +39,8 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const supabase = await createServerClient()
-    const { data: { user }, error: authError } = await supabase.auth.getUser()
-    if (authError || !user) {
-      return NextResponse.json({ error: 'Unauthorized: Autentificare necesară.' }, { status: 401 })
-    }
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
 
     const { id } = await params
     const body = await request.json()
@@ -66,15 +62,75 @@ export async function PATCH(
       await addInsuranceCompanyActivity(id, {
         activity_type: 'NOTE',
         content: `Notiță: ${body.crm_notes.trim()}`,
-        created_by: user.email || 'Admin CRM',
+        created_by: auth.user.email || 'Admin CRM',
       })
     }
+
+    await recordAuditEvent({
+      actorId: auth.user.id,
+      actorEmail: auth.user.email,
+      entityType: 'company',
+      entityId: id,
+      action: 'UPDATE',
+      changedFields: Object.keys(body || {}),
+    })
 
     const activities = await getInsuranceCompanyActivities(id)
 
     return NextResponse.json({ success: true, company: updated, activities })
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Eroare la actualizarea firmei'
+    return NextResponse.json({ error: message }, { status: 500 })
+  }
+}
+
+export async function DELETE(
+  _request: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
+
+    const { id } = await params
+    const supabase = await createServerClient()
+
+    const { count: linkedClients } = await supabase
+      .from('clients')
+      .select('id', { count: 'exact', head: true })
+      .eq('company_id', id)
+
+    if ((linkedClients || 0) > 0) {
+      return NextResponse.json(
+        {
+          error: 'Ștergerea firmei este blocată: există clienți asociați acestei companii.',
+          dependencies: { clients: linkedClients },
+        },
+        { status: 409 }
+      )
+    }
+
+    const { error } = await supabase.from('companies').delete().eq('id', id)
+    if (error) {
+      return NextResponse.json(
+        {
+          error: `Ștergerea firmei nu este permisă de politica bazei de date (${error.message}). Folosiți statusul de prospect pentru dezactivare.`,
+        },
+        { status: 409 }
+      )
+    }
+
+    await recordAuditEvent({
+      actorId: auth.user.id,
+      actorEmail: auth.user.email,
+      entityType: 'company',
+      entityId: id,
+      action: 'DELETE',
+    })
+
+    return NextResponse.json({ success: true })
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Eroare la ștergerea firmei'
     return NextResponse.json({ error: message }, { status: 500 })
   }
 }

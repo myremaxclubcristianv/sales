@@ -2,15 +2,14 @@ import { NextResponse } from 'next/server'
 import { getInsurancePolicies, createInsurancePolicy } from '@/lib/db/insurance'
 import { createActivity } from '@/lib/db/activities'
 import { createFollowUp } from '@/lib/db/follow-ups'
-import { createClient } from '@/lib/supabase/server'
+import { requireAdminSession } from '@/lib/auth/admin-auth'
+
+export const dynamic = 'force-dynamic'
 
 export async function GET(request: Request) {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
 
     const { searchParams } = new URL(request.url)
     const clientId = searchParams.get('client_id') || undefined
@@ -28,11 +27,8 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
 
     const body = await request.json()
 

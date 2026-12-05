@@ -1,14 +1,11 @@
 import { NextResponse } from 'next/server'
 import { getNotifications, createNotification, markAllNotificationsAsRead } from '@/lib/db/notifications'
-import { createClient } from '@/lib/supabase/server'
+import { requireAdminSession } from '@/lib/auth/admin-auth'
 
 export async function GET(request: Request) {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
 
     const { searchParams } = new URL(request.url)
     const unreadOnly = searchParams.get('unread') === 'true'
@@ -24,11 +21,9 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
+    const user = auth.user
 
     const body = await request.json()
     const notification = await createNotification({
@@ -44,11 +39,8 @@ export async function POST(request: Request) {
 
 export async function PUT() {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
 
     await markAllNotificationsAsRead()
     return NextResponse.json({ success: true })

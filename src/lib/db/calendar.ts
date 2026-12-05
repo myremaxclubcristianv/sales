@@ -1,5 +1,11 @@
 import { createClient as createServerClient } from '@/lib/supabase/server'
 import { calculateAge } from '@/lib/utils/cnp'
+import {
+  addDaysToDateStr,
+  formatBucharestDate,
+  formatBucharestTime,
+  getBucharestTodayStr,
+} from '@/lib/utils/bucharest-time'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 export type CalendarEventType =
@@ -247,10 +253,10 @@ export async function getMasterCalendarEvents(
 
     const dueDateObj = new Date(f.due_date)
     const dateStr = !isNaN(dueDateObj.getTime())
-      ? dueDateObj.toISOString().slice(0, 10)
-      : f.due_date.slice(0, 10)
+      ? formatBucharestDate(dueDateObj)
+      : formatBucharestDate(f.due_date)
     const timeStr = !isNaN(dueDateObj.getTime())
-      ? dueDateObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      ? formatBucharestTime(dueDateObj)
       : null
 
     allEvents.push({
@@ -279,8 +285,8 @@ export async function getMasterCalendarEvents(
     const client = unwrap(v.clients)
     const prop = unwrap(v.properties)
     const dateObj = new Date(v.date)
-    const dateStr = !isNaN(dateObj.getTime()) ? dateObj.toISOString().slice(0, 10) : v.date.slice(0, 10)
-    const timeStr = !isNaN(dateObj.getTime()) ? dateObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null
+    const dateStr = !isNaN(dateObj.getTime()) ? formatBucharestDate(dateObj) : formatBucharestDate(v.date)
+    const timeStr = !isNaN(dateObj.getTime()) ? formatBucharestTime(dateObj) : null
 
     allEvents.push({
       id: `viewing-${v.id}`,
@@ -333,7 +339,7 @@ export async function getMasterCalendarEvents(
       id: `task-${t.id}`,
       type: 'task',
       title: `📋 Task: ${t.title}`,
-      date: t.due_date,
+      date: formatBucharestDate(t.due_date),
       time: null,
       client_id: client?.id,
       client_name: client ? `${client.first_name} ${client.last_name}`.trim() : null,
@@ -341,22 +347,32 @@ export async function getMasterCalendarEvents(
       category_label: 'TASK',
       priority: t.priority,
       status: t.status,
+      notes: t.description || null,
+      metadata: {
+        taskId: t.id,
+        rawTitle: t.title,
+      },
     })
   }
 
-  // Calculate upcoming panels (Today, Next 7 Days, Next 30 Days)
-  const todayStr = now.toISOString().slice(0, 10)
-  const next7DaysEnd = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
-  const next30DaysEnd = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+  // Calculate upcoming panels (Today, Next 7 Days, Next 30 Days) in Europe/Bucharest
+  const todayStr = getBucharestTodayStr(now)
+  const next7DaysEnd = addDaysToDateStr(todayStr, 7)
+  const next30DaysEnd = addDaysToDateStr(todayStr, 30)
 
   const upcomingToday: MasterCalendarEvent[] = []
   const upcoming7: MasterCalendarEvent[] = []
   const upcoming30: MasterCalendarEvent[] = []
 
-  // For upcoming calculation, use current year's events
+  // For upcoming calculation, use current year's active events
   for (const ev of allEvents) {
-    // Only active items for follow-ups (ignore COMPLETED or CANCELLED in upcoming queue)
     if (ev.type === 'follow_up' && (ev.status === 'COMPLETED' || ev.status === 'CANCELLED')) {
+      continue
+    }
+    if (ev.type === 'task' && (ev.status === 'DONE' || ev.status === 'CANCELLED')) {
+      continue
+    }
+    if (ev.type === 'viewing' && ev.status === 'CANCELLED') {
       continue
     }
 

@@ -16,6 +16,13 @@ vi.mock('@/lib/supabase/server', () => ({
   createClient: vi.fn(),
 }))
 
+vi.mock('@/lib/auth/admin-auth', () => ({
+  requireAdminSession: vi.fn(async () => ({
+    success: true,
+    user: { id: 'user-admin-123', email: 'admin@example.test' },
+  })),
+}))
+
 describe('POST /api/follow-ups — RPC distinction & fallback behavior', () => {
   const mockUser = { id: 'user-admin-123' }
 

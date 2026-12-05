@@ -1,18 +1,15 @@
 import { NextResponse } from 'next/server'
 import { markNotificationAsRead } from '@/lib/db/notifications'
-import { createClient } from '@/lib/supabase/server'
+import { requireAdminSession } from '@/lib/auth/admin-auth'
 
 interface RouteParams {
   params: Promise<{ id: string }>
 }
 
-export async function PATCH(request: Request, props: RouteParams) {
+export async function PATCH(_request: Request, props: RouteParams) {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
 
     const { id } = await props.params
     const updated = await markNotificationAsRead(id)

@@ -18,9 +18,13 @@ import {
   Home, 
   Plane, 
   Database, 
-  Lock
+  Lock,
+  Edit3,
+  X,
+  Archive,
+  RotateCcw
 } from 'lucide-react'
-import { InsuranceClientDetailItem } from '@/lib/db/insurance-isolated'
+import { InsuranceClientDetailItem, InsurancePolicyItem } from '@/lib/db/insurance-isolated'
 import { calculateExpiration, maskCNP } from '@/lib/utils/insurance-expiration'
 
 interface InsuranceClientDetailViewProps {
@@ -34,6 +38,132 @@ export function InsuranceClientDetailView({ client }: InsuranceClientDetailViewP
   const [activeTab, setActiveTab] = useState<'policies' | 'notes' | 'activities' | 'raw'>('policies')
   const [newNote, setNewNote] = useState('')
   const [notesList, setNotesList] = useState(client.notes_list || [])
+  const [policiesList, setPoliciesList] = useState<InsurancePolicyItem[]>(client.policies || [])
+  const [editingPolicy, setEditingPolicy] = useState<InsurancePolicyItem | null>(null)
+  const [policyForm, setPolicyForm] = useState({
+    policy_number: '',
+    product: 'TRAVEL',
+    insurer: '',
+    premium_amount: '',
+    premium_currency: 'RON' as 'RON' | 'EUR' | 'USD',
+    commission_amount: '',
+    issue_date: '',
+    expiry_date: '',
+    status: 'ACTIVE' as InsurancePolicyItem['status'],
+    notes: '',
+  })
+  const [isSavingPolicy, setIsSavingPolicy] = useState(false)
+  const [policyError, setPolicyError] = useState<string | null>(null)
+  const [isSavingNote, setIsSavingNote] = useState(false)
+  const [noteError, setNoteError] = useState<string | null>(null)
+  const [noteSuccess, setNoteSuccess] = useState<string | null>(null)
+  const [clientStatus, setClientStatus] = useState<'ACTIVE' | 'INACTIVE' | 'ARCHIVED'>(client.status || 'ACTIVE')
+  const [isUpdatingStatus, setIsUpdatingStatus] = useState(false)
+  const [statusError, setStatusError] = useState<string | null>(null)
+
+  const openEditPolicy = (policy: InsurancePolicyItem) => {
+    setEditingPolicy(policy)
+    setPolicyForm({
+      policy_number: policy.policy_number || '',
+      product: policy.policy_type || 'TRAVEL',
+      insurer: policy.insurer || '',
+      premium_amount: policy.premium_amount !== null && policy.premium_amount !== undefined ? String(policy.premium_amount) : '',
+      premium_currency: policy.premium_currency || 'RON',
+      commission_amount: policy.commission_amount !== null && policy.commission_amount !== undefined ? String(policy.commission_amount) : '',
+      issue_date: policy.issue_date ? policy.issue_date.slice(0, 10) : '',
+      expiry_date: policy.expiry_date ? policy.expiry_date.slice(0, 10) : '',
+      status: policy.status || 'ACTIVE',
+      notes: policy.notes || '',
+    })
+    setPolicyError(null)
+  }
+
+  const handleSavePolicy = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!editingPolicy || isSavingPolicy) return
+    setIsSavingPolicy(true)
+    setPolicyError(null)
+
+    try {
+      const res = await fetch(`/api/insurance/policies/${editingPolicy.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          policy_number: policyForm.policy_number.trim() || null,
+          product: policyForm.product.trim(),
+          insurer: policyForm.insurer.trim(),
+          premium: policyForm.premium_amount.trim() === '' ? null : Number(policyForm.premium_amount),
+          currency: policyForm.premium_currency,
+          commission: policyForm.commission_amount.trim() === '' ? null : Number(policyForm.commission_amount),
+          issue_date: policyForm.issue_date || null,
+          expiry_date: policyForm.expiry_date,
+          status: policyForm.status,
+          notes: policyForm.notes.trim() || null,
+        }),
+      })
+
+      const payload = await res.json().catch(() => null)
+      if (!res.ok) {
+        setPolicyError(payload?.error || 'Actualizarea poliței a eșuat.')
+        return
+      }
+
+      setPoliciesList((prev) =>
+        prev.map((p) =>
+          p.id === editingPolicy.id
+            ? {
+                ...p,
+                policy_number: policyForm.policy_number.trim() || null,
+                policy_type: policyForm.product.trim(),
+                insurer: policyForm.insurer.trim() || p.insurer,
+                premium_amount: policyForm.premium_amount.trim() === '' ? null : Number(policyForm.premium_amount),
+                premium_currency: policyForm.premium_currency,
+                commission_amount: policyForm.commission_amount.trim() === '' ? null : Number(policyForm.commission_amount),
+                issue_date: policyForm.issue_date || null,
+                expiry_date: policyForm.expiry_date,
+                status: policyForm.status,
+                notes: policyForm.notes.trim() || null,
+              }
+            : p
+        )
+      )
+      setEditingPolicy(null)
+    } catch {
+      setPolicyError('Eroare de rețea la salvarea poliței.')
+    } finally {
+      setIsSavingPolicy(false)
+    }
+  }
+
+  const canonicalClientId =
+    typeof client.source_data?.canonical_client_id === 'string'
+      ? client.source_data.canonical_client_id
+      : client.id
+  const isCanonicalUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(canonicalClientId)
+
+  const handleToggleArchive = async () => {
+    if (!isCanonicalUuid || isUpdatingStatus) return
+    const nextStatus = clientStatus === 'ARCHIVED' ? 'ACTIVE' : 'ARCHIVED'
+    setIsUpdatingStatus(true)
+    setStatusError(null)
+    try {
+      const res = await fetch(`/api/clients/${canonicalClientId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: nextStatus }),
+      })
+      const payload = await res.json().catch(() => null)
+      if (!res.ok) {
+        setStatusError(payload?.error || 'Actualizarea statusului clientului a eșuat.')
+        return
+      }
+      setClientStatus(payload?.client?.status || nextStatus)
+    } catch {
+      setStatusError('Eroare de rețea la actualizarea statusului clientului.')
+    } finally {
+      setIsUpdatingStatus(false)
+    }
+  }
 
   const handleCopy = (text: string, key: string) => {
     navigator.clipboard.writeText(text)
@@ -41,17 +171,58 @@ export function InsuranceClientDetailView({ client }: InsuranceClientDetailViewP
     setTimeout(() => setCopiedKey(null), 2000)
   }
 
-  const handleAddNote = (e: React.FormEvent) => {
+  const handleAddNote = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!newNote.trim()) return
-    const note = {
-      id: `manual-note-${Date.now()}`,
-      content: newNote.trim(),
-      created_at: new Date().toISOString(),
-      created_by: 'Broker Asigurări',
+    const trimmed = newNote.trim()
+    if (!trimmed || isSavingNote) return
+
+    if (!isCanonicalUuid) {
+      setNoteError('Clientul nu are un ID canonic sincronizat în baza de date pentru salvarea notiței.')
+      setNoteSuccess(null)
+      return
     }
-    setNotesList([note, ...notesList])
-    setNewNote('')
+
+    setIsSavingNote(true)
+    setNoteError(null)
+    setNoteSuccess(null)
+
+    try {
+      const response = await fetch(`/api/clients/${canonicalClientId}/notes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ note: trimmed }),
+      })
+
+      const payload = await response.json().catch(() => null)
+      if (!response.ok || !payload?.note) {
+        setNoteError(payload?.error || 'Salvarea notiței a eșuat. Încercați din nou.')
+        return
+      }
+
+      const savedNote = payload.note as {
+        id: string
+        notes?: string | null
+        title?: string | null
+        date?: string | null
+        created_at?: string | null
+        created_by?: string | null
+      }
+
+      const noteItem = {
+        id: savedNote.id,
+        content: savedNote.notes || savedNote.title || trimmed,
+        created_at: savedNote.date || savedNote.created_at || new Date().toISOString(),
+        created_by: savedNote.created_by ? 'Agent CRM' : 'Broker Asigurări',
+      }
+
+      setNotesList((prev) => [noteItem, ...prev.filter((n) => n.id !== noteItem.id)])
+      setNewNote('')
+      setNoteSuccess('Notița a fost salvată în baza de date.')
+    } catch {
+      setNoteError('Eroare de rețea la salvarea notiței.')
+    } finally {
+      setIsSavingNote(false)
+    }
   }
 
   const cleanPhone = client.phone?.replace(/\D/g, '') || ''
@@ -91,12 +262,12 @@ export function InsuranceClientDetailView({ client }: InsuranceClientDetailViewP
                   {client.full_name}
                 </h1>
                 <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold border ${
-                  client.status === 'ACTIVE'
+                  clientStatus === 'ACTIVE'
                     ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-900'
                     : 'bg-neutral-100 text-neutral-600 border-neutral-200 dark:bg-neutral-800 dark:text-neutral-400'
                 }`}>
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                  {client.status}
+                  <span className={`w-1.5 h-1.5 rounded-full ${clientStatus === 'ACTIVE' ? 'bg-emerald-500' : 'bg-neutral-400'}`}></span>
+                  {clientStatus}
                 </span>
                 {client.import_source_id && (
                   <span className="text-[11px] font-mono px-2 py-0.5 bg-neutral-100 dark:bg-neutral-800 text-neutral-500 rounded-md">
@@ -149,8 +320,39 @@ export function InsuranceClientDetailView({ client }: InsuranceClientDetailViewP
                 <span>Email</span>
               </a>
             )}
+
+            {isCanonicalUuid && (
+              <button
+                type="button"
+                onClick={handleToggleArchive}
+                disabled={isUpdatingStatus}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer disabled:opacity-50 ${
+                  clientStatus === 'ARCHIVED'
+                    ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900'
+                    : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-900'
+                }`}
+              >
+                {clientStatus === 'ARCHIVED' ? (
+                  <>
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>{isUpdatingStatus ? 'Se procesează...' : 'Restaurează client'}</span>
+                  </>
+                ) : (
+                  <>
+                    <Archive className="w-3.5 h-3.5" />
+                    <span>{isUpdatingStatus ? 'Se procesează...' : 'Arhivează client'}</span>
+                  </>
+                )}
+              </button>
+            )}
           </div>
         </div>
+
+        {statusError && (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-medium text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-300">
+            {statusError}
+          </div>
+        )}
 
         {/* Contact and Identity Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-4 border-t border-neutral-100 dark:border-neutral-800 text-xs">
@@ -250,7 +452,7 @@ export function InsuranceClientDetailView({ client }: InsuranceClientDetailViewP
           }`}
         >
           <Shield className="w-4 h-4" />
-          <span>Polițe Active ({client.policies?.length || 0})</span>
+          <span>Polițe Active ({policiesList.length})</span>
         </button>
 
         <button
@@ -282,7 +484,7 @@ export function InsuranceClientDetailView({ client }: InsuranceClientDetailViewP
       {activeTab === 'policies' && (
         <div className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {client.policies?.map((policy, idx) => {
+            {policiesList.map((policy, idx) => {
               const exp = calculateExpiration(policy.expiry_date)
               const isProperty = policy.policy_type === 'PAD' || policy.policy_type === 'EUROCASA' || policy.property_details
 
@@ -322,11 +524,24 @@ export function InsuranceClientDetailView({ client }: InsuranceClientDetailViewP
                       </div>
                     </div>
 
-                    {/* Expiration Badge */}
-                    <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold border ${exp.badgeColor}`}>
-                      <Clock className="w-3 h-3" />
-                      {exp.label}
-                    </span>
+                    {/* Expiration Badge & Edit Action */}
+                    <div className="flex items-center gap-1.5">
+                      <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold border ${exp.badgeColor}`}>
+                        <Clock className="w-3 h-3" />
+                        {exp.label}
+                      </span>
+                      {/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(policy.id) && (
+                        <button
+                          type="button"
+                          onClick={() => openEditPolicy(policy)}
+                          aria-label={`Editează polița ${policy.policy_number || policy.policy_type}`}
+                          className="p-1.5 rounded-lg text-neutral-400 hover:text-blue-600 hover:bg-blue-50 transition cursor-pointer"
+                          title="Editează polița"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   {/* Policy Data Grid */}
@@ -411,14 +626,26 @@ export function InsuranceClientDetailView({ client }: InsuranceClientDetailViewP
               placeholder="Scrie o notă privind clientul, istoricul sau detalii reînnoire..."
               value={newNote}
               onChange={(e) => setNewNote(e.target.value)}
-              className="w-full p-3 text-xs bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-xl text-neutral-900 dark:text-neutral-100 placeholder-neutral-400 focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+              disabled={isSavingNote}
+              className="w-full p-3 text-xs bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-xl text-neutral-900 dark:text-neutral-100 placeholder-neutral-400 focus:outline-hidden focus:ring-2 focus:ring-blue-500 disabled:opacity-60"
             />
+            {noteError && (
+              <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">
+                {noteError}
+              </p>
+            )}
+            {noteSuccess && (
+              <p role="status" className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                {noteSuccess}
+              </p>
+            )}
             <div className="flex justify-end">
               <button
                 type="submit"
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition cursor-pointer"
+                disabled={isSavingNote || !newNote.trim()}
+                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold transition cursor-pointer"
               >
-                Salvează Nota
+                {isSavingNote ? 'Se salvează...' : 'Salvează Nota'}
               </button>
             </div>
           </form>
@@ -465,6 +692,151 @@ export function InsuranceClientDetailView({ client }: InsuranceClientDetailViewP
         </div>
       )}
 
+      {editingPolicy && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-neutral-900 w-full max-w-lg rounded-2xl border border-neutral-200 dark:border-neutral-800 p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-neutral-100 dark:border-neutral-800 pb-3">
+              <h3 className="font-bold text-sm text-neutral-900 dark:text-neutral-100">
+                Editează Polița {editingPolicy.policy_number || editingPolicy.policy_type}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingPolicy(null)}
+                className="p-1 text-neutral-400 hover:text-neutral-700 rounded-lg cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSavePolicy} className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-neutral-500 mb-1">Nr. Poliță</label>
+                  <input
+                    type="text"
+                    value={policyForm.policy_number}
+                    onChange={(e) => setPolicyForm({ ...policyForm, policy_number: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-neutral-500 mb-1">Asigurător</label>
+                  <input
+                    type="text"
+                    required
+                    value={policyForm.insurer}
+                    onChange={(e) => setPolicyForm({ ...policyForm, insurer: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-neutral-500 mb-1">Tip Poliță</label>
+                  <input
+                    type="text"
+                    required
+                    value={policyForm.product}
+                    onChange={(e) => setPolicyForm({ ...policyForm, product: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-neutral-500 mb-1">Status</label>
+                  <select
+                    value={policyForm.status}
+                    onChange={(e) => setPolicyForm({ ...policyForm, status: e.target.value as InsurancePolicyItem['status'] })}
+                    className="w-full px-3 py-2 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800"
+                  >
+                    <option value="ACTIVE">ACTIVE</option>
+                    <option value="EXPIRING_SOON">EXPIRING SOON</option>
+                    <option value="EXPIRED">EXPIRED</option>
+                    <option value="PENDING_RENEWAL">PENDING RENEWAL</option>
+                    <option value="CANCELLED">CANCELLED</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-neutral-500 mb-1">Emisă la</label>
+                  <input
+                    type="date"
+                    value={policyForm.issue_date}
+                    onChange={(e) => setPolicyForm({ ...policyForm, issue_date: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-neutral-500 mb-1">Expiră la</label>
+                  <input
+                    type="date"
+                    required
+                    value={policyForm.expiry_date}
+                    onChange={(e) => setPolicyForm({ ...policyForm, expiry_date: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-neutral-500 mb-1">Primă</label>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={policyForm.premium_amount}
+                      onChange={(e) => setPolicyForm({ ...policyForm, premium_amount: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800"
+                    />
+                    <select
+                      value={policyForm.premium_currency}
+                      onChange={(e) => setPolicyForm({ ...policyForm, premium_currency: e.target.value as 'RON' | 'EUR' | 'USD' })}
+                      className="px-2 py-2 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800"
+                    >
+                      <option value="RON">RON</option>
+                      <option value="EUR">EUR</option>
+                      <option value="USD">USD</option>
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="block font-bold text-neutral-500 mb-1">Comision (RON)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    placeholder="Gol dacă necunoscut"
+                    value={policyForm.commission_amount}
+                    onChange={(e) => setPolicyForm({ ...policyForm, commission_amount: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-bold text-neutral-500 mb-1">Observații</label>
+                <textarea
+                  rows={2}
+                  value={policyForm.notes}
+                  onChange={(e) => setPolicyForm({ ...policyForm, notes: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800"
+                />
+              </div>
+              {policyError && (
+                <p role="alert" className="text-xs font-medium text-red-600">{policyError}</p>
+              )}
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingPolicy(null)}
+                  className="px-3.5 py-2 rounded-xl bg-neutral-100 text-neutral-700 font-bold cursor-pointer"
+                >
+                  Anulează
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingPolicy}
+                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold disabled:opacity-50 cursor-pointer"
+                >
+                  {isSavingPolicy ? 'Se salvează...' : 'Salvează Polița'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* RAW DATA INSPECTOR MODAL */}
       {showRawInspector && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
@@ -489,7 +861,14 @@ export function InsuranceClientDetailView({ client }: InsuranceClientDetailViewP
             </p>
 
             <div className="bg-neutral-950 text-emerald-400 p-4 rounded-xl font-mono text-[11px] overflow-x-auto">
-              <pre>{JSON.stringify({ client_source_data: client.source_data, policies_source_data: client.policies?.map(p => p.source_data) }, null, 2)}</pre>
+              <pre>{JSON.stringify({
+                client_source_data: Object.fromEntries(
+                  Object.entries(client.source_data || {}).map(([k, v]) =>
+                    k.toLowerCase().includes('cnp') ? [k, '•••••••••••••'] : [k, v]
+                  )
+                ),
+                policies_source_data: client.policies?.map(p => p.source_data),
+              }, null, 2)}</pre>
             </div>
           </div>
         </div>

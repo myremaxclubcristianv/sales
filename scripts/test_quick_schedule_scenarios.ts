@@ -43,7 +43,6 @@ async function runScenarioTests() {
     .from('follow_ups')
     .insert({
       client_id: client.id,
-      // @ts-expect-error deliberately missing required reason
       reason: null,
       due_date: '2026-11-04T10:00:00',
     })
@@ -87,7 +86,6 @@ async function runScenarioTests() {
     .from('activities')
     .insert({
       client_id: client.id,
-      // @ts-expect-error deliberately invalid activity type
       type: 'INVALID_ACTIVITY_TYPE_TRIGGER_ROLLBACK',
       title: 'Should fail',
     })

@@ -2,8 +2,9 @@ import { NextResponse } from 'next/server'
 import {
   getChestertonsRequestById,
   addChestertonsActivity,
+  ChestertonsPersistenceError,
 } from '@/lib/db/chestertons-requests'
-import { createClient } from '@/lib/supabase/server'
+import { requireAdminSession } from '@/lib/auth/admin-auth'
 import type { ChestertonsActivityType } from '@/lib/types/chestertons-workflow'
 
 export const dynamic = 'force-dynamic'
@@ -14,14 +15,8 @@ interface Params {
 
 export async function GET(request: Request, props: Params) {
   try {
-    const supabase = await createClient()
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
 
     const { id } = await props.params
     const reqData = await getChestertonsRequestById(id)
@@ -39,23 +34,22 @@ export async function GET(request: Request, props: Params) {
 
 export async function POST(request: Request, props: Params) {
   try {
-    const supabase = await createClient()
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
+    const user = auth.user
 
     const { id } = await props.params
-    const body = await request.json()
+    const body = await request.json().catch(() => null)
 
-    if (!body.note || !body.note.trim()) {
+    if (!body || typeof body.note !== 'string' || !body.note.trim()) {
       return NextResponse.json({ error: 'Note text is required' }, { status: 400 })
     }
 
+    const allowedTypes = ['NOTE', 'CALL', 'WHATSAPP', 'EMAIL', 'FOLLOW_UP', 'MEETING', 'VIEWING', 'OFFER', 'OTHER']
     const activityType: ChestertonsActivityType = body.activity_type || 'NOTE'
+    if (!allowedTypes.includes(activityType)) {
+      return NextResponse.json({ error: 'Invalid activity type' }, { status: 400 })
+    }
     const authorName = user.email || 'Agent CRM'
 
     const activity = await addChestertonsActivity(
@@ -68,7 +62,8 @@ export async function POST(request: Request, props: Params) {
 
     return NextResponse.json(activity, { status: 201 })
   } catch (error: unknown) {
+    const status = error instanceof ChestertonsPersistenceError ? error.status : 500
     const message = error instanceof Error ? error.message : 'Failed to create activity'
-    return NextResponse.json({ error: message }, { status: 500 })
+    return NextResponse.json({ error: message }, { status })
   }
 }

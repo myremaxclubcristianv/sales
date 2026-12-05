@@ -14,6 +14,7 @@ import {
 import { getInsuranceMetrics, getInsuranceClients, getAllInsurancePolicies } from '@/lib/db/insurance-isolated'
 import { getInsuranceCompaniesMetrics } from '@/lib/db/insurance-companies'
 import { calculateExpiration } from '@/lib/utils/insurance-expiration'
+import { InsuranceMonthlyIntelligence } from './components/InsuranceMonthlyIntelligence'
 
 export const dynamic = 'force-dynamic'
 
@@ -247,6 +248,9 @@ export default async function InsuranceDashboardPage() {
             </p>
           </Link>
         </div>
+ 
+        {/* Monthly Date Intelligence View */}
+        <InsuranceMonthlyIntelligence />
 
         {/* Latest Active Clients Snapshot */}
         <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200/80 dark:border-neutral-800 p-6 shadow-2xs space-y-4">

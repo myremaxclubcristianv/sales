@@ -26,6 +26,8 @@ import {
 } from 'lucide-react'
 import { formatPhoneDisplay, getTelUrl, getWhatsAppUrl } from '@/lib/utils/phone'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import { AddClientPolicyModal } from '@/components/AddClientPolicyModal'
 
 export type WorkspaceTab =
   | 'overview'
@@ -59,18 +61,18 @@ export interface ClientData {
   personal_notes?: string | null
 }
 
-interface PolicyItem {
+export interface PolicyItem {
   id: string
   client_id: string
   product: string
-  insurer: string
+  insurer?: string | null
   policy_number?: string | null
   premium?: number | null
   commission?: number | null
-  currency?: string
-  start_date: string
+  currency?: string | null
+  start_date?: string | null
   issue_date?: string | null
-  expiry_date: string
+  expiry_date?: string | null
   status: string
   notes?: string | null
   details?: string | null
@@ -177,7 +179,7 @@ interface InsuranceClientWorkspaceProps {
 
 export function InsuranceClientWorkspace({
   client,
-  policies = [],
+  policies: initialPolicies = [],
   vehicles = [],
   properties = [],
   opportunities = [],
@@ -188,19 +190,22 @@ export function InsuranceClientWorkspace({
   folders = [],
   initialTab = 'overview',
 }: InsuranceClientWorkspaceProps) {
+  const router = useRouter()
   const [activeTab, setActiveTab] = useState<WorkspaceTab>(initialTab)
+  const [isAddPolicyOpen, setIsAddPolicyOpen] = useState(false)
+  const [policies, setPolicies] = useState<PolicyItem[]>(initialPolicies)
 
   const now = useMemo(() => new Date(), [])
   const thirtyDaysFromNow = useMemo(() => new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000), [now])
 
   // Policies metrics
   const activePolicies = useMemo(() => {
-    return policies.filter((p) => p.status === 'ACTIVE' && new Date(p.expiry_date) >= now)
+    return policies.filter((p) => p.status === 'ACTIVE' && Boolean(p.expiry_date) && new Date(p.expiry_date as string) >= now)
   }, [policies, now])
 
   const expiringSoon = useMemo(() => {
     return policies.filter((p) => {
-      if (p.status !== 'ACTIVE') return false
+      if (p.status !== 'ACTIVE' || !p.expiry_date) return false
       const exp = new Date(p.expiry_date)
       return exp >= now && exp <= thirtyDaysFromNow
     })
@@ -310,13 +315,14 @@ export function InsuranceClientWorkspace({
                 <span>Email</span>
               </a>
             )}
-            <Link
-              href={`/admin/insurance/new?client_id=${client.id}`}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 rounded-xl text-xs font-semibold hover:opacity-90 transition"
+            <button
+              type="button"
+              onClick={() => setIsAddPolicyOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 rounded-xl text-xs font-semibold hover:opacity-90 transition cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Adaugă Poliță</span>
-            </Link>
+            </button>
           </div>
         </div>
 
@@ -415,7 +421,7 @@ export function InsuranceClientWorkspace({
                 ) : (
                   <div className="space-y-2.5">
                     {activePolicies.map((p) => {
-                      const exp = new Date(p.expiry_date)
+                      const exp = new Date(p.expiry_date || Date.now())
                       const days = Math.ceil((exp.getTime() - now.getTime()) / (1000 * 60 * 60 * 24))
                       return (
                         <div key={p.id} className="p-3 bg-neutral-50 dark:bg-neutral-800/40 rounded-xl border border-neutral-100 dark:border-neutral-800 flex items-center justify-between text-xs">
@@ -609,13 +615,14 @@ export function InsuranceClientWorkspace({
               <Shield className="w-4 h-4 text-blue-600" />
               <span>Polițe de Asigurare Portofoliu ({policies.length})</span>
             </h3>
-            <Link
-              href={`/admin/insurance/new?client_id=${client.id}`}
-              className="inline-flex items-center gap-1 px-3 py-1.5 bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 rounded-xl text-xs font-semibold"
+            <button
+              type="button"
+              onClick={() => setIsAddPolicyOpen(true)}
+              className="inline-flex items-center gap-1 px-3 py-1.5 bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 rounded-xl text-xs font-semibold cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Adaugă Poliță</span>
-            </Link>
+            </button>
           </div>
 
           {policies.length === 0 ? (
@@ -637,7 +644,7 @@ export function InsuranceClientWorkspace({
                 </thead>
                 <tbody className="divide-y divide-neutral-100 dark:divide-neutral-800">
                   {policies.map((p) => {
-                    const exp = new Date(p.expiry_date)
+                    const exp = new Date(p.expiry_date || Date.now())
                     const days = Math.ceil((exp.getTime() - now.getTime()) / (1000 * 60 * 60 * 24))
                     return (
                       <tr key={p.id} className="hover:bg-neutral-50 dark:hover:bg-neutral-800/30 transition">
@@ -923,6 +930,17 @@ export function InsuranceClientWorkspace({
           </div>
         </Card>
       )}
+      {/* MODAL ADĂUGARE POLIȚĂ CLIENT */}
+      <AddClientPolicyModal
+        isOpen={isAddPolicyOpen}
+        onClose={() => setIsAddPolicyOpen(false)}
+        client={client}
+        onPolicyAdded={(newPol) => {
+          setPolicies((prev) => [newPol as unknown as PolicyItem, ...prev])
+          setActiveTab('policies')
+          router.refresh()
+        }}
+      />
     </div>
   )
 }

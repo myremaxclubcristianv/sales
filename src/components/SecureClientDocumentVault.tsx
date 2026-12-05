@@ -2,22 +2,19 @@
 
 import React, { useState, useEffect, useRef } from 'react'
 import {
-  ShieldCheck,
   Lock,
   Unlock,
-  Key,
-  Copy,
-  Check,
   Upload,
   FileText,
   Eye,
   Download,
   Trash2,
-  AlertTriangle,
   Loader2,
   Plus,
-  RefreshCw,
   Search,
+  CheckCircle2,
+  AlertCircle,
+  RefreshCw,
 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
@@ -34,12 +31,34 @@ interface SecureClientDocumentVaultProps {
   clientName: string
 }
 
+export interface StagedUploadFile {
+  id: string
+  file: File
+  category: VaultDocumentCategory
+  description: string
+  status: 'idle' | 'uploading' | 'success' | 'error'
+  errorMessage?: string
+}
+
+function deduplicateVaultDocs(items: ClientDocumentItem[]): ClientDocumentItem[] {
+  const seen = new Set<string>()
+  const result: ClientDocumentItem[] = []
+  for (const item of items) {
+    const key = item.storage_path ? item.storage_path.trim() : item.id
+    if (!seen.has(key)) {
+      seen.add(key)
+      result.push(item)
+    }
+  }
+  return result
+}
+
 export function SecureClientDocumentVault({
   clientId,
   clientName,
 }: SecureClientDocumentVaultProps) {
   const [loadingStatus, setLoadingStatus] = useState(true)
-  const [isConfigured, setIsConfigured] = useState(false)
+  const [isConfigured, setIsConfigured] = useState(true)
   const [isLocked, setIsLocked] = useState(true)
   const [, setLockedUntil] = useState<string | null>(null)
   const [, setFailedAttempts] = useState(0)
@@ -50,25 +69,17 @@ export function SecureClientDocumentVault({
   const [unlockError, setUnlockError] = useState<string | null>(null)
   const [sessionToken, setSessionToken] = useState<string | null>(null)
 
-  // Setup / Reset Generated Password Modal
-  const [generatedPasswordModalOpen, setGeneratedPasswordModalOpen] = useState(false)
-  const [generatedPassword, setGeneratedPassword] = useState('')
-  const [copiedPassword, setCopiedPassword] = useState(false)
-  const [setupLoading, setSetupLoading] = useState(false)
-
   // Documents state
   const [documents, setDocuments] = useState<ClientDocumentItem[]>([])
   const [docsLoading, setDocsLoading] = useState(false)
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL')
   const [searchQuery, setSearchQuery] = useState('')
 
-  // Upload modal state
+  // Multi-file upload modal state
   const [uploadModalOpen, setUploadModalOpen] = useState(false)
-  const [uploadFile, setUploadFile] = useState<File | null>(null)
+  const [stagedFiles, setStagedFiles] = useState<StagedUploadFile[]>([])
   const [uploadCategory, setUploadCategory] = useState<VaultDocumentCategory>('BULETIN')
-  const [uploadDescription, setUploadDescription] = useState('')
   const [isUploading, setIsUploading] = useState(false)
-  const [uploadError, setUploadError] = useState<string | null>(null)
 
   // Delete confirmation modal
   const [deleteDoc, setDeleteDoc] = useState<ClientDocumentItem | null>(null)
@@ -102,7 +113,7 @@ export function SecureClientDocumentVault({
   }, [clientId])
 
   // 2. Fetch Documents when unlocked
-  const loadVaultDocuments = async () => {
+  const refreshDocuments = React.useCallback(async () => {
     try {
       setDocsLoading(true)
       const res = await fetch(`/api/clients/${clientId}/documents`, {
@@ -110,45 +121,38 @@ export function SecureClientDocumentVault({
       })
       if (res.ok) {
         const data = await res.json()
-        setDocuments(data || [])
+        setDocuments(deduplicateVaultDocs(data || []))
       }
     } catch (err) {
       console.error('Failed to load documents:', err)
     } finally {
       setDocsLoading(false)
     }
-  }
+  }, [clientId, sessionToken])
 
   useEffect(() => {
-    if (!isLocked && isConfigured) {
-      loadVaultDocuments()
+    if (isLocked || !isConfigured) return
+    let ignore = false
+    async function loadInitialDocs() {
+      try {
+        const res = await fetch(`/api/clients/${clientId}/documents`, {
+          headers: sessionToken ? { 'x-vault-session': sessionToken } : {},
+        })
+        if (res.ok && !ignore) {
+          const data = await res.json()
+          setDocuments(deduplicateVaultDocs(data || []))
+        }
+      } catch (err) {
+        console.error('Failed to load documents:', err)
+      } finally {
+        if (!ignore) setDocsLoading(false)
+      }
+    }
+    loadInitialDocs()
+    return () => {
+      ignore = true
     }
   }, [clientId, isLocked, isConfigured, sessionToken])
-
-  // Handle Setup or Reset Vault Password
-  const handleSetupOrResetVault = async () => {
-    setSetupLoading(true)
-    try {
-      const res = await fetch(`/api/clients/${clientId}/vault/setup`, {
-        method: 'POST',
-      })
-      if (!res.ok) throw new Error('Eroare la configurarea vault-ului.')
-
-      const data = await res.json()
-      setGeneratedPassword(data.plaintextPassword)
-      setCopiedPassword(false)
-      setGeneratedPasswordModalOpen(true)
-      setIsConfigured(true)
-      setIsLocked(true)
-      setPasswordInput('')
-      setUnlockError(null)
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Eroare la configurare.'
-      alert(msg)
-    } finally {
-      setSetupLoading(false)
-    }
-  }
 
   // Handle Unlock
   const handleUnlock = async (e: React.FormEvent) => {
@@ -195,63 +199,130 @@ export function SecureClientDocumentVault({
     setIsLocked(true)
     setPasswordInput('')
     setUnlockError(null)
+    setDocuments([])
   }
 
-  // Handle Copy Password
-  const handleCopyPassword = async () => {
-    try {
-      await navigator.clipboard.writeText(generatedPassword)
-      setCopiedPassword(true)
-      setTimeout(() => setCopiedPassword(false), 2000)
-    } catch {
-      // Fallback
-      prompt('Copiază parola Vault:', generatedPassword)
+  // Handle Multi-file Selection
+  const handleFilesSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const fileList = e.target.files
+    if (!fileList || fileList.length === 0) return
+
+    const newItems: StagedUploadFile[] = []
+    const existingSignatures = new Set(
+      stagedFiles.map((s) => `${s.file.name}_${s.file.size}_${s.file.lastModified}`)
+    )
+
+    for (let i = 0; i < fileList.length; i++) {
+      const f = fileList[i]
+      const sig = `${f.name}_${f.size}_${f.lastModified}`
+      if (existingSignatures.has(sig)) continue
+      existingSignatures.add(sig)
+
+      const isTooLarge = f.size > 50 * 1024 * 1024
+
+      newItems.push({
+        id: `stage-${Date.now()}-${Math.random().toString(36).substring(2, 7)}-${i}`,
+        file: f,
+        category: uploadCategory,
+        description: '',
+        status: isTooLarge ? 'error' : 'idle',
+        errorMessage: isTooLarge ? 'Fișierul depășește limita de 50MB.' : undefined,
+      })
+    }
+
+    setStagedFiles((prev) => [...prev, ...newItems])
+    if (fileInputRef.current) {
+      fileInputRef.current.value = ''
     }
   }
 
-  // Handle Upload
-  const handleUploadSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!uploadFile || isUploading) return
+  const handleRemoveStagedFile = (id: string) => {
+    if (isUploading) return
+    setStagedFiles((prev) => prev.filter((item) => item.id !== id))
+  }
+
+  const handleApplyCategoryToAll = (newCat: VaultDocumentCategory) => {
+    setStagedFiles((prev) =>
+      prev.map((item) => (item.status === 'idle' ? { ...item, category: newCat } : item))
+    )
+  }
+
+  const handleUpdateStagedCategory = (id: string, cat: VaultDocumentCategory) => {
+    setStagedFiles((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, category: cat } : item))
+    )
+  }
+
+  const handleUpdateStagedDescription = (id: string, desc: string) => {
+    setStagedFiles((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, description: desc } : item))
+    )
+  }
+
+  // Handle Batch Upload Execution
+  const handleBatchUpload = async (retryFailedOnly: boolean = false) => {
+    if (isUploading) return
+
+    const targets = stagedFiles.filter((f) =>
+      retryFailedOnly ? f.status === 'error' : f.status === 'idle' || f.status === 'error'
+    )
+
+    if (targets.length === 0) return
 
     setIsUploading(true)
-    setUploadError(null)
+    let uploadedCount = 0
 
-    try {
-      const formData = new FormData()
-      formData.append('file', uploadFile)
-      formData.append('category', uploadCategory)
-      if (uploadDescription.trim()) {
-        formData.append('description', uploadDescription.trim())
+    for (const item of targets) {
+      setStagedFiles((prev) =>
+        prev.map((s) => (s.id === item.id ? { ...s, status: 'uploading', errorMessage: undefined } : s))
+      )
+
+      try {
+        const formData = new FormData()
+        formData.append('file', item.file)
+        formData.append('category', item.category)
+        if (item.description.trim()) {
+          formData.append('description', item.description.trim())
+        }
+
+        const res = await fetch(`/api/clients/${clientId}/documents`, {
+          method: 'POST',
+          headers: sessionToken ? { 'x-vault-session': sessionToken } : {},
+          body: formData,
+        })
+
+        const data = await res.json()
+
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || 'Eroare la salvarea documentului.')
+        }
+
+        uploadedCount++
+        setStagedFiles((prev) =>
+          prev.map((s) => (s.id === item.id ? { ...s, status: 'success' } : s))
+        )
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Eroare la încărcare.'
+        setStagedFiles((prev) =>
+          prev.map((s) => (s.id === item.id ? { ...s, status: 'error', errorMessage: msg } : s))
+        )
       }
+    }
 
-      const res = await fetch(`/api/clients/${clientId}/documents`, {
-        method: 'POST',
-        body: formData,
-      })
+    setIsUploading(false)
 
-      const data = await res.json()
-
-      if (!res.ok) {
-        throw new Error(data.error || 'Eroare la încărcarea documentului.')
-      }
-
-      setUploadFile(null)
-      setUploadDescription('')
-      setUploadModalOpen(false)
-      loadVaultDocuments()
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Eroare la încărcare.'
-      setUploadError(msg)
-    } finally {
-      setIsUploading(false)
+    // Single refresh after batch completes if at least one file was uploaded
+    if (uploadedCount > 0) {
+      await refreshDocuments()
     }
   }
 
   // Handle Preview & Download
   const handlePreviewOrDownload = async (doc: ClientDocumentItem, isDownload: boolean = false) => {
     try {
-      const res = await fetch(`/api/clients/${clientId}/documents/${doc.id}/signed-url`)
+      const res = await fetch(`/api/clients/${clientId}/documents/${doc.id}/signed-url`, {
+        headers: sessionToken ? { 'x-vault-session': sessionToken } : {},
+      })
       const data = await res.json()
 
       if (!res.ok || !data.signedUrl) {
@@ -283,6 +354,7 @@ export function SecureClientDocumentVault({
     try {
       const res = await fetch(`/api/clients/${clientId}/documents/${deleteDoc.id}`, {
         method: 'DELETE',
+        headers: sessionToken ? { 'x-vault-session': sessionToken } : {},
       })
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
@@ -290,7 +362,7 @@ export function SecureClientDocumentVault({
       }
 
       setDeleteDoc(null)
-      loadVaultDocuments()
+      refreshDocuments()
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Eroare la ștergere.'
       alert(msg)
@@ -363,19 +435,8 @@ export function SecureClientDocumentVault({
           </div>
         </div>
 
-        {isConfigured && !isLocked && (
+        {!isLocked && (
           <div className="flex items-center gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={handleSetupOrResetVault}
-              disabled={setupLoading}
-              className="gap-1.5 text-xs h-9"
-              title="Schimbă parola Vault-ului cu una nouă criptografică"
-            >
-              <RefreshCw className="w-3.5 h-3.5 text-slate-500" />
-              <span>Regenerare Parolă</span>
-            </Button>
             <Button
               size="sm"
               variant="outline"
@@ -389,42 +450,8 @@ export function SecureClientDocumentVault({
         )}
       </div>
 
-      {/* STATE 1: Vault NOT Setup */}
-      {!isConfigured && (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center max-w-lg mx-auto shadow-sm space-y-4">
-          <div className="w-12 h-12 rounded-2xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 flex items-center justify-center mx-auto">
-            <Key className="w-6 h-6" />
-          </div>
-          <div>
-            <h3 className="text-base font-bold text-slate-900 dark:text-white">
-              Activează Vault-ul Securizat pentru {clientName}
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-sm mx-auto">
-              Vault-ul oferă o cheie de protecție Layer 2 criptografică per-client pentru izolarea documentelor confidențiale (buletin, contracte, extrase bancare).
-            </p>
-          </div>
-          <Button
-            onClick={handleSetupOrResetVault}
-            disabled={setupLoading}
-            className="bg-blue-600 hover:bg-blue-700 text-white font-bold gap-2 px-5 py-2.5 shadow-xs cursor-pointer"
-          >
-            {setupLoading ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Generare cheie...</span>
-              </>
-            ) : (
-              <>
-                <ShieldCheck className="w-4 h-4" />
-                <span>Configurează Parolă Vault</span>
-              </>
-            )}
-          </Button>
-        </div>
-      )}
-
-      {/* STATE 2: Vault Configured but LOCKED */}
-      {isConfigured && isLocked && (
+      {/* STATE 1: Vault LOCKED */}
+      {isLocked && (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 max-w-md mx-auto shadow-sm space-y-5">
           <div className="text-center space-y-2">
             <div className="w-12 h-12 rounded-2xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 flex items-center justify-center mx-auto">
@@ -434,7 +461,7 @@ export function SecureClientDocumentVault({
               🔒 Vault Blocat
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Introduceți parola Vault (ex: <span className="font-mono">CV-VLT-XXXX-XXXX-XXXX</span>) pentru a accesa documentele.
+              Introduceți parola de acces pentru a vizualiza documentele private.
             </p>
           </div>
 
@@ -444,7 +471,7 @@ export function SecureClientDocumentVault({
                 type="password"
                 value={passwordInput}
                 onChange={(e) => setPasswordInput(e.target.value)}
-                placeholder="Introduceți parola Vault..."
+                placeholder="Introduceți parola de acces..."
                 disabled={unlockLoading}
                 className="text-center font-mono tracking-wider text-sm"
                 autoFocus
@@ -457,40 +484,29 @@ export function SecureClientDocumentVault({
               </div>
             )}
 
-            <div className="flex flex-col gap-2">
-              <Button
-                type="submit"
-                disabled={!passwordInput.trim() || unlockLoading}
-                className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold gap-2 shadow-xs cursor-pointer h-10"
-              >
-                {unlockLoading ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Verificare...</span>
-                  </>
-                ) : (
-                  <>
-                    <Unlock className="w-4 h-4" />
-                    <span>Deschide Vault</span>
-                  </>
-                )}
-              </Button>
-
-              <button
-                type="button"
-                onClick={handleSetupOrResetVault}
-                disabled={setupLoading}
-                className="text-xs text-slate-500 hover:text-blue-600 dark:hover:text-blue-400 py-1.5 transition font-medium cursor-pointer text-center"
-              >
-                Ați uitat parola? Regenerare parolă Vault
-              </button>
-            </div>
+            <Button
+              type="submit"
+              disabled={!passwordInput.trim() || unlockLoading}
+              className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold gap-2 shadow-xs cursor-pointer h-10"
+            >
+              {unlockLoading ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Verificare...</span>
+                </>
+              ) : (
+                <>
+                  <Unlock className="w-4 h-4" />
+                  <span>Deschide Vault</span>
+                </>
+              )}
+            </Button>
           </form>
         </div>
       )}
 
-      {/* STATE 3: Vault UNLOCKED (Active Document Workspace) */}
-      {isConfigured && !isLocked && (
+      {/* STATE 2: Vault UNLOCKED (Active Document Workspace) */}
+      {!isLocked && (
         <div className="space-y-4">
           {/* Controls bar */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -649,151 +665,291 @@ export function SecureClientDocumentVault({
         </div>
       )}
 
-      {/* MODAL: Generated Password (Shown ONCE) */}
-      <Modal
-        isOpen={generatedPasswordModalOpen}
-        onClose={() => setGeneratedPasswordModalOpen(false)}
-        title="🔐 CHEIE DE ACCES VAULT GENERATĂ"
-        maxWidth="md"
-      >
-        <div className="text-xs text-neutral-500 mb-3">
-          Salvați această parolă într-un loc sigur. Din motive de securitate, nu va mai fi afișată niciodată!
-        </div>
-        <div className="space-y-4 pt-1">
-          <div className="p-4 bg-slate-950 text-white rounded-2xl border border-slate-800 text-center space-y-2">
-            <div className="text-[11px] font-bold text-amber-400 uppercase tracking-wider">
-              Parolă Criptografică Unică
-            </div>
-            <div className="font-mono text-lg sm:text-xl font-extrabold tracking-widest text-emerald-400 select-all">
-              {generatedPassword}
-            </div>
-          </div>
-
-          <div className="p-3 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-xl text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
-            <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
-            <div>
-              <strong>Important:</strong> În baza de date se păstrează exclusiv un hash criptografic scrypt. Serverul nu poate recupera parola în clar dacă este pierdută.
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between pt-2">
-            <Button
-              onClick={handleCopyPassword}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold gap-2 shadow-xs cursor-pointer"
-            >
-              {copiedPassword ? (
-                <>
-                  <Check className="w-4 h-4" />
-                  <span>Copiată!</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-4 h-4" />
-                  <span>Copiază Parola</span>
-                </>
-              )}
-            </Button>
-
-            <Button
-              variant="outline"
-              onClick={() => setGeneratedPasswordModalOpen(false)}
-            >
-              Am salvat parola
-            </Button>
-          </div>
-        </div>
-      </Modal>
-
-      {/* MODAL: Upload Document */}
+      {/* MODAL: Multi-File Upload in Vault */}
       <Modal
         isOpen={uploadModalOpen}
-        onClose={() => setUploadModalOpen(false)}
-        title="+ ÎNCARCĂ DOCUMENT ÎN VAULT"
-        maxWidth="lg"
+        onClose={() => {
+          if (isUploading) return
+          setUploadModalOpen(false)
+          setStagedFiles([])
+        }}
+        title="+ ÎNCARCĂ DOCUMENTE ÎN VAULT"
+        maxWidth="2xl"
       >
         <div className="text-xs text-neutral-500 mb-3">
-          Adaugă un document confidențial pentru <span className="font-semibold text-neutral-900">{clientName}</span>
+          Adaugă documente confidențiale pentru <span className="font-semibold text-neutral-900 dark:text-white">{clientName}</span>. Puteți selecta mai multe fișiere simultan.
         </div>
-        <form onSubmit={handleUploadSubmit} className="space-y-4 pt-1">
-          {uploadError && (
-            <div className="p-3 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 rounded-xl text-xs font-semibold text-red-700 dark:text-red-300">
-              {uploadError}
+
+        <div className="space-y-4 pt-1">
+          {/* Hidden multi-file input */}
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            onChange={handleFilesSelected}
+            accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx"
+            className="hidden"
+          />
+
+          {/* Staging Area Header & Batch Controls */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700">
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isUploading}
+                className="bg-blue-600 hover:bg-blue-700 text-white font-bold gap-1.5 h-8 text-xs cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Selectează fișiere</span>
+              </Button>
+
+              {stagedFiles.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => !isUploading && setStagedFiles([])}
+                  disabled={isUploading}
+                  className="text-xs text-slate-500 hover:text-red-600 px-2 py-1 rounded transition cursor-pointer"
+                >
+                  Golește selecția
+                </button>
+              )}
+            </div>
+
+            {/* Batch Category Quick Apply */}
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 shrink-0">
+                Categorie implicită:
+              </span>
+              <div className="w-36">
+                <Select
+                  value={uploadCategory}
+                  onChange={(e) => {
+                    const newCat = e.target.value as VaultDocumentCategory
+                    setUploadCategory(newCat)
+                    handleApplyCategoryToAll(newCat)
+                  }}
+                  disabled={isUploading}
+                  options={VAULT_DOCUMENT_CATEGORIES.map((c) => ({
+                    value: c,
+                    label: c,
+                  }))}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Staged files list or empty drop area */}
+          {stagedFiles.length === 0 ? (
+            <div
+              onClick={() => fileInputRef.current?.click()}
+              className="border-2 border-dashed border-slate-200 dark:border-slate-700 hover:border-blue-400 dark:hover:border-blue-500 rounded-2xl p-8 text-center cursor-pointer transition bg-slate-50/50 dark:bg-slate-800/30"
+            >
+              <div className="w-12 h-12 rounded-2xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 flex items-center justify-center mx-auto mb-3">
+                <Upload className="w-6 h-6" />
+              </div>
+              <p className="text-xs font-bold text-slate-900 dark:text-white">
+                Apasă pentru a alege fișiere (selecție multiplă)
+              </p>
+              <p className="text-[11px] text-slate-400 mt-1 max-w-sm mx-auto">
+                Puteți selecta 5, 10 sau mai multe documente simultan. Formate acceptate: PDF, JPG, PNG, WEBP, DOCX, XLSX (max. 50MB per fișier).
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs text-slate-500 px-1">
+                <span>
+                  Fișiere selectate: <strong className="text-slate-900 dark:text-white">{stagedFiles.length}</strong> (
+                  {(stagedFiles.reduce((acc, f) => acc + f.file.size, 0) / (1024 * 1024)).toFixed(2)} MB)
+                </span>
+                <span className="text-[11px] text-slate-400">
+                  {stagedFiles.filter((f) => f.status === 'success').length} încărcate •{' '}
+                  {stagedFiles.filter((f) => f.status === 'error').length} erori •{' '}
+                  {stagedFiles.filter((f) => f.status === 'idle').length} în așteptare
+                </span>
+              </div>
+
+              <div className="max-h-72 overflow-y-auto space-y-2 pr-1">
+                {stagedFiles.map((item, idx) => (
+                  <div
+                    key={item.id}
+                    className={`p-3 rounded-xl border text-xs transition space-y-2 ${
+                      item.status === 'success'
+                        ? 'bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800'
+                        : item.status === 'error'
+                        ? 'bg-red-50/50 dark:bg-red-950/20 border-red-200 dark:border-red-800'
+                        : item.status === 'uploading'
+                        ? 'bg-blue-50/50 dark:bg-blue-950/20 border-blue-200 dark:border-blue-800'
+                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {item.status === 'uploading' && (
+                          <Loader2 className="w-4 h-4 text-blue-600 animate-spin shrink-0" />
+                        )}
+                        {item.status === 'success' && (
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                        )}
+                        {item.status === 'error' && (
+                          <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+                        )}
+                        {item.status === 'idle' && (
+                          <FileText className="w-4 h-4 text-slate-400 shrink-0" />
+                        )}
+
+                        <span className="font-semibold text-slate-900 dark:text-white truncate">
+                          {idx + 1}. {item.file.name}
+                        </span>
+                        <span className="text-[11px] text-slate-400 shrink-0">
+                          ({(item.file.size / 1024).toFixed(1)} KB)
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        {item.status === 'success' && (
+                          <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                            ✓ Încărcat
+                          </span>
+                        )}
+                        {item.status === 'uploading' && (
+                          <span className="text-[11px] font-semibold text-blue-600">
+                            Se încarcă...
+                          </span>
+                        )}
+                        {item.status === 'error' && (
+                          <span className="text-[11px] font-bold text-red-600">
+                            Eroare
+                          </span>
+                        )}
+
+                        {item.status !== 'uploading' && item.status !== 'success' && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveStagedFile(item.id)}
+                            disabled={isUploading}
+                            className="p-1 text-slate-400 hover:text-red-600 rounded transition cursor-pointer"
+                            title="Elimină fișierul din selecție"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Metadata controls per file (category and description) */}
+                    {item.status !== 'success' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 border-t border-slate-100 dark:border-slate-800/60">
+                        <div>
+                          <Select
+                            value={item.category}
+                            onChange={(e) =>
+                              handleUpdateStagedCategory(item.id, e.target.value as VaultDocumentCategory)
+                            }
+                            disabled={isUploading}
+                            options={VAULT_DOCUMENT_CATEGORIES.map((c) => ({
+                              value: c,
+                              label: c,
+                            }))}
+                          />
+                        </div>
+                        <div>
+                          <Input
+                            value={item.description}
+                            onChange={(e) => handleUpdateStagedDescription(item.id, e.target.value)}
+                            placeholder="Descriere opțională..."
+                            disabled={isUploading}
+                            className="h-8 text-xs"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Error message and retry trigger */}
+                    {item.status === 'error' && item.errorMessage && (
+                      <div className="text-[11px] text-red-600 dark:text-red-400 bg-red-100/50 dark:bg-red-950/40 p-1.5 rounded-lg">
+                        {item.errorMessage}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
-          {/* File Picker */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Selectează Fișierul <span className="text-red-500">*</span>
-            </label>
-            <input
-              ref={fileInputRef}
-              type="file"
-              onChange={(e) => setUploadFile(e.target.files?.[0] || null)}
-              accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx"
-              className="w-full text-xs text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer"
-              required
-            />
-            <p className="text-[11px] text-slate-400 mt-1">
-              Formate acceptate: PDF, JPG, PNG, WEBP, DOC, DOCX, XLS, XLSX (max. 50MB)
-            </p>
-          </div>
-
-          {/* Category Picker */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Categorie Document
-            </label>
-            <Select
-              value={uploadCategory}
-              onChange={(e) => setUploadCategory(e.target.value as VaultDocumentCategory)}
-              options={VAULT_DOCUMENT_CATEGORIES.map((c) => ({
-                value: c,
-                label: c,
-              }))}
-            />
-          </div>
-
-          {/* Description */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Descriere / Observații (Opțional)
-            </label>
-            <Input
-              value={uploadDescription}
-              onChange={(e) => setUploadDescription(e.target.value)}
-              placeholder="Ex: Buletin seria RT nr 123456 valabil 2030..."
-            />
-          </div>
-
-          <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+          {/* Modal Footer Controls */}
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-slate-100 dark:border-slate-800">
             <Button
               type="button"
               variant="outline"
-              onClick={() => setUploadModalOpen(false)}
+              onClick={() => {
+                if (isUploading) return
+                setUploadModalOpen(false)
+                setStagedFiles([])
+              }}
               disabled={isUploading}
             >
-              Renunță
+              {stagedFiles.every((f) => f.status === 'success') && stagedFiles.length > 0
+                ? 'Închide'
+                : 'Renunță'}
             </Button>
-            <Button
-              type="submit"
-              disabled={!uploadFile || isUploading}
-              className="bg-blue-600 hover:bg-blue-700 text-white font-bold gap-2"
-            >
-              {isUploading ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Încărcare...</span>
-                </>
-              ) : (
-                <>
-                  <Upload className="w-4 h-4" />
-                  <span>Încarcă în Vault</span>
-                </>
+
+            <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+              {stagedFiles.some((f) => f.status === 'error') && !isUploading && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => handleBatchUpload(true)}
+                  className="gap-1.5 text-red-600 border-red-200 hover:bg-red-50 text-xs"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>
+                    Reîncearcă erorile ({stagedFiles.filter((f) => f.status === 'error').length})
+                  </span>
+                </Button>
               )}
-            </Button>
+
+              {stagedFiles.some((f) => f.status === 'idle') && (
+                <Button
+                  type="button"
+                  onClick={() => handleBatchUpload(false)}
+                  disabled={isUploading}
+                  className="bg-blue-600 hover:bg-blue-700 text-white font-bold gap-2 cursor-pointer shadow-xs"
+                >
+                  {isUploading ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Se încarcă documentele...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Upload className="w-4 h-4" />
+                      <span>
+                        Încarcă {stagedFiles.filter((f) => f.status === 'idle' || f.status === 'error').length} documente
+                      </span>
+                    </>
+                  )}
+                </Button>
+              )}
+
+              {stagedFiles.length > 0 &&
+                stagedFiles.every((f) => f.status === 'success') && (
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      setUploadModalOpen(false)
+                      setStagedFiles([])
+                    }}
+                    className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold gap-1.5"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>Finalizează ({stagedFiles.length} încărcate)</span>
+                  </Button>
+                )}
+            </div>
           </div>
-        </form>
+        </div>
       </Modal>
 
       {/* MODAL: Delete Confirmation */}

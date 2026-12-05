@@ -102,7 +102,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   try {
     const properties = await getPublicProperties()
-    const propertyRoutes: MetadataRoute.Sitemap = properties.map((prop) => ({
+    const propertyRoutes: MetadataRoute.Sitemap = properties.map((prop: { slug: string; created_at: string }) => ({
       url: `${baseUrl}/properties/${prop.slug}`,
       lastModified: new Date(prop.created_at),
       changeFrequency: 'weekly',

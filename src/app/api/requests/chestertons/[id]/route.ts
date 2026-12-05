@@ -3,8 +3,9 @@ import {
   getChestertonsRequestById,
   updateChestertonsRequestStatus,
   updateChestertonsFollowUp,
+  ChestertonsPersistenceError,
 } from '@/lib/db/chestertons-requests'
-import { createClient } from '@/lib/supabase/server'
+import { requireAdminSession } from '@/lib/auth/admin-auth'
 
 export const dynamic = 'force-dynamic'
 
@@ -12,16 +13,10 @@ interface Params {
   params: Promise<{ id: string }>
 }
 
-export async function GET(request: Request, props: Params) {
+export async function GET(_request: Request, props: Params) {
   try {
-    const supabase = await createClient()
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
 
     const { id } = await props.params
     const requestData = await getChestertonsRequestById(id)
@@ -39,17 +34,15 @@ export async function GET(request: Request, props: Params) {
 
 export async function PATCH(request: Request, props: Params) {
   try {
-    const supabase = await createClient()
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
+    const user = auth.user
 
     const { id } = await props.params
-    const body = await request.json()
+    const body = await request.json().catch(() => null)
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Corp de cerere invalid.' }, { status: 400 })
+    }
 
     let result: Record<string, unknown> = { success: true }
 
@@ -71,9 +64,14 @@ export async function PATCH(request: Request, props: Params) {
       result = { ...result, ...followUpRes }
     }
 
+    if (body.crm_status === undefined && body.next_follow_up_at === undefined) {
+      return NextResponse.json({ error: 'Nicio modificare specificată.' }, { status: 400 })
+    }
+
     return NextResponse.json(result)
   } catch (error: unknown) {
+    const status = error instanceof ChestertonsPersistenceError ? error.status : 500
     const message = error instanceof Error ? error.message : 'Failed to update request'
-    return NextResponse.json({ error: message }, { status: 500 })
+    return NextResponse.json({ error: message }, { status })
   }
 }

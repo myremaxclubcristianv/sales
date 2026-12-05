@@ -7,9 +7,17 @@ import { TasksTable } from './TasksTable'
 export const dynamic = 'force-dynamic'
 
 export default async function TasksPage() {
-  let tasks: Awaited<ReturnType<typeof getTasks>> = []
+  let tasks: Array<{
+    id: string
+    title: string
+    status: string
+    priority: string
+    due_date?: string | null
+    client?: { id: string; first_name: string | null; last_name: string | null } | null
+    property?: { id: string; title: string | null } | null
+  }> = []
   try {
-    tasks = await getTasks()
+    tasks = (await getTasks()) as typeof tasks
   } catch (err) {
     console.error('Error loading tasks:', err)
   }

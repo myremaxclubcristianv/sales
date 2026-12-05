@@ -13,6 +13,8 @@ import {
   Filter,
   Layers,
   Clock,
+  Plus,
+  X,
 } from 'lucide-react'
 import {
   type InsuranceCompany,
@@ -88,6 +90,64 @@ export function FirmeMasterTable({ initialCompanies, initialMetrics }: FirmeMast
   const [selectedTable, setSelectedTable] = useState<string>('ALL')
   const [selectedCity, setSelectedCity] = useState<string>('ALL')
   const [updatingId, setUpdatingId] = useState<string | null>(null)
+  const [createOpen, setCreateOpen] = useState(false)
+  const [isCreating, setIsCreating] = useState(false)
+  const [createError, setCreateError] = useState<string | null>(null)
+  const [createForm, setCreateForm] = useState({
+    name: '',
+    tax_id: '',
+    phone: '',
+    email: '',
+    city: '',
+    industry: '',
+    notes: '',
+  })
+
+  const handleCreateCompany = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!createForm.name.trim() || isCreating) return
+    setIsCreating(true)
+    setCreateError(null)
+    try {
+      const res = await fetch('/api/insurance/companies', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(createForm),
+      })
+      const payload = await res.json().catch(() => null)
+      if (!res.ok || !payload?.company) {
+        setCreateError(payload?.error || 'Crearea firmei a eșuat.')
+        return
+      }
+      const created = payload.company
+      setCompanies((prev) => [
+        {
+          id: created.id,
+          name: created.name,
+          phone: created.phone || '',
+          email: created.email || '',
+          website: created.website || '',
+          city: created.city || '',
+          activity_type: created.industry || '',
+          notes: created.notes || '',
+          crm_notes: created.notes || '',
+          prospect_status: 'NECONTACTAT',
+          table_number: 1,
+          last_contact_at: null,
+          next_follow_up_at: null,
+          additional_phones: [],
+          additional_emails: [],
+        } as unknown as InsuranceCompany,
+        ...prev,
+      ])
+      setCreateOpen(false)
+      setCreateForm({ name: '', tax_id: '', phone: '', email: '', city: '', industry: '', notes: '' })
+    } catch {
+      setCreateError('Eroare de rețea la crearea firmei.')
+    } finally {
+      setIsCreating(false)
+    }
+  }
 
   // Distinct cities for filter dropdown
   const distinctCities = useMemo(() => {
@@ -314,6 +374,17 @@ export function FirmeMasterTable({ initialCompanies, initialMetrics }: FirmeMast
               <option value="4">Tabelul 4 (22 firme)</option>
             </select>
           </div>
+          <button
+            type="button"
+            onClick={() => {
+              setCreateError(null)
+              setCreateOpen(true)
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Firmă Nouă</span>
+          </button>
 
           {/* Status filter */}
           <div className="flex items-center gap-2">
@@ -599,6 +670,110 @@ export function FirmeMasterTable({ initialCompanies, initialMetrics }: FirmeMast
           </table>
         </div>
       </div>
+
+      {createOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-neutral-900 w-full max-w-md rounded-2xl border border-neutral-200 dark:border-neutral-800 p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-neutral-100 dark:border-neutral-800 pb-3">
+              <h3 className="font-bold text-sm text-neutral-900 dark:text-neutral-100">Adaugă Firmă Nouă</h3>
+              <button
+                type="button"
+                onClick={() => setCreateOpen(false)}
+                className="p-1 text-neutral-400 hover:text-neutral-700 rounded-lg cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleCreateCompany} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-bold text-neutral-500 mb-1">Denumire Firmă *</label>
+                <input
+                  type="text"
+                  required
+                  value={createForm.name}
+                  onChange={(e) => setCreateForm({ ...createForm, name: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-bold text-neutral-500 mb-1">CUI</label>
+                  <input
+                    type="text"
+                    value={createForm.tax_id}
+                    onChange={(e) => setCreateForm({ ...createForm, tax_id: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-neutral-500 mb-1">Oraș</label>
+                  <input
+                    type="text"
+                    value={createForm.city}
+                    onChange={(e) => setCreateForm({ ...createForm, city: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-neutral-500 mb-1">Telefon</label>
+                  <input
+                    type="text"
+                    value={createForm.phone}
+                    onChange={(e) => setCreateForm({ ...createForm, phone: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-neutral-500 mb-1">Email</label>
+                  <input
+                    type="email"
+                    value={createForm.email}
+                    onChange={(e) => setCreateForm({ ...createForm, email: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-bold text-neutral-500 mb-1">Domeniu activitate</label>
+                <input
+                  type="text"
+                  value={createForm.industry}
+                  onChange={(e) => setCreateForm({ ...createForm, industry: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-neutral-500 mb-1">Notițe</label>
+                <textarea
+                  rows={2}
+                  value={createForm.notes}
+                  onChange={(e) => setCreateForm({ ...createForm, notes: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800"
+                />
+              </div>
+              {createError && (
+                <p role="alert" className="text-xs font-medium text-rose-600">{createError}</p>
+              )}
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setCreateOpen(false)}
+                  className="px-3.5 py-2 rounded-xl bg-neutral-100 text-neutral-700 font-bold cursor-pointer"
+                >
+                  Anulează
+                </button>
+                <button
+                  type="submit"
+                  disabled={isCreating}
+                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold disabled:opacity-50 cursor-pointer"
+                >
+                  {isCreating ? 'Se salvează...' : 'Salvează Firma'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

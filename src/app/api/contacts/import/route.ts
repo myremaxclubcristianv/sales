@@ -1,5 +1,7 @@
 import { createContactImportRecord } from '@/lib/db/contacts'
 import { createClient as createServerClient } from '@/lib/supabase/server'
+import { requireAdminSession } from '@/lib/auth/admin-auth'
+import { recordAuditEvent } from '@/lib/db/audit'
 import { getPhoneVariants, normalizeEmail, normalizePhone, sanitizeSpreadsheetValue } from '@/lib/utils/phone'
 import type { Database } from '@/types'
 import { NextResponse } from 'next/server'
@@ -49,13 +51,10 @@ interface ExistingContactSummary {
 
 export async function POST(request: Request) {
   try {
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
+    const user = auth.user
     const supabase = await createServerClient()
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
 
     const body: ImportRequestBody = await request.json()
     const {
@@ -254,6 +253,23 @@ export async function POST(request: Request) {
         },
       }).catch((err) => console.error('Failed to log contact_imports record:', err))
     }
+
+    await recordAuditEvent({
+      actorId: user.id,
+      actorEmail: user.email,
+      action: 'CREATE',
+      entityType: 'contact_import',
+      entityId: filename,
+      metadata: {
+        filename,
+        mode,
+        importedCount,
+        skippedCount,
+        duplicateCount,
+        invalidCount,
+        isFinalBatch,
+      },
+    })
 
     return NextResponse.json({
       success: true,

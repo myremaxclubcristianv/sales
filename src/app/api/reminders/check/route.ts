@@ -1,4 +1,4 @@
-import { createClient as createServerClient } from '@/lib/supabase/server'
+import { requireAdminSession } from '@/lib/auth/admin-auth'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { checkAndGenerateReminders } from '@/lib/utils/reminders'
 import { NextResponse } from 'next/server'
@@ -55,13 +55,10 @@ async function handleRemindersCheck(req: Request) {
       }, { status: 200 })
     }
 
-    // Otherwise, check authenticated user session
-    const supabase = await createServerClient()
-    const { data: { user } } = await supabase.auth.getUser()
-
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    // Otherwise, check authenticated admin session
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
+    const user = auth.user
 
     const adminClient = createAdminClient()
     const result = await checkAndGenerateReminders(adminClient)

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { createClient as createServerClient } from '@/lib/supabase/server'
+import { requireAdminSession } from '@/lib/auth/admin-auth'
 import { unlockClientVault } from '@/lib/db/client-vault'
 import { createAdminClient } from '@/lib/supabase/admin'
 
@@ -11,14 +11,10 @@ interface Params {
 
 export async function POST(request: Request, props: Params) {
   try {
-    const supabase = await createServerClient()
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    // 1. Authenticate single CRM admin
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
+    const user = auth.user
 
     const { id } = await props.params
     const body = await request.json()
@@ -41,7 +37,7 @@ export async function POST(request: Request, props: Params) {
           date: new Date().toISOString(),
         })
       } catch {
-        // Ignore
+        // Ignore audit error
       }
 
       return NextResponse.json({

@@ -8,7 +8,7 @@ export function createAdminClient() {
   let supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
   let serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
 
-  if (!supabaseUrl && typeof window === 'undefined') {
+  if (!supabaseUrl && typeof window === 'undefined' && process.env.NODE_ENV !== 'production') {
     try {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       const fs = require('fs')

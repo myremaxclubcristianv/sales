@@ -117,7 +117,7 @@ async function runReconciliation() {
     }
 
     // Check multiples & descriptives
-    if (!src.website || !src.email || !src.phone || !src.adresa_sediu) {
+    if (!src.website || !src.email || !src.telefon || !src.adresa_sediu) {
       emptyPreservedCount++
     }
     if (src.telefon && (src.telefon.includes(';') || src.telefon.includes('/'))) {

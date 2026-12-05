@@ -6,7 +6,20 @@ import { Plus, Megaphone } from 'lucide-react'
 export const dynamic = 'force-dynamic'
 
 export default async function CampaignsDirectoryPage() {
-  const campaigns = await getCampaigns()
+  const campaigns = (await getCampaigns()) as Array<{
+    id: string
+    name?: string
+    title?: string
+    status: string
+    channel?: string | null
+    budget?: number | null
+    start_date?: string | null
+    end_date?: string | null
+    leads_count?: number | null
+    description?: string | null
+    objective?: string | null
+    currency?: string | null
+  }>
 
   const activeCampaigns = campaigns.filter((c) => c.status === 'ACTIVE')
   const totalBudget = campaigns.reduce((sum, c) => sum + (Number(c.budget) || 0), 0)

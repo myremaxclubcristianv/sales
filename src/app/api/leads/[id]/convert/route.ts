@@ -2,19 +2,17 @@ import { NextResponse } from 'next/server'
 import { getLeadById, updateLead } from '@/lib/db/leads'
 import { createClientRecord } from '@/lib/db/clients'
 import { createActivity } from '@/lib/db/activities'
-import { createClient } from '@/lib/supabase/server'
+import { requireAdminSession } from '@/lib/auth/admin-auth'
+import { createClient as createServerClient } from '@/lib/supabase/server'
 
 interface RouteParams {
   params: Promise<{ id: string }>
 }
 
-export async function POST(request: Request, props: RouteParams) {
+export async function POST(_request: Request, props: RouteParams) {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
 
     const { id } = await props.params
     const lead = await getLeadById(id)
@@ -40,6 +38,7 @@ export async function POST(request: Request, props: RouteParams) {
     })
 
     // 2. Add client relationship
+    const supabase = await createServerClient()
     const relationshipType = lead.request_id ? 'seller' : 'buyer'
     await supabase.from('client_relationships').insert({
       client_id: newClient.id,

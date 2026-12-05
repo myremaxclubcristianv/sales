@@ -37,7 +37,14 @@ export default async function CreditCaseDetailPage(props: PageProps) {
   } | null
 
   // Fetch linked follow-ups
-  const followUps = client ? await getClientFollowUps(client.id) : []
+  const followUps = (client ? await getClientFollowUps(client.id) : []) as Array<{
+    id: string
+    credit_id?: string | null
+    reason?: string | null
+    priority?: string | null
+    due_date: string
+    status?: string | null
+  }>
   const caseFollowUps = followUps.filter((f) => f.credit_id === creditCase.id)
 
   const docChecklist = [

@@ -1,14 +1,24 @@
 import { NextResponse } from 'next/server'
-import { getIncomes, createIncome } from '@/lib/db/insurance-financial'
-import { createClient } from '@/lib/supabase/server'
+import {
+  getIncomes,
+  createIncome,
+  FinancialValidationError,
+  FinancialPersistenceError,
+} from '@/lib/db/insurance-financial'
+import { requireAdminSession } from '@/lib/auth/admin-auth'
+
+function toErrorResponse(error: unknown, fallback: string) {
+  if (error instanceof FinancialValidationError || error instanceof FinancialPersistenceError) {
+    return NextResponse.json({ error: error.message }, { status: error.status })
+  }
+  const message = error instanceof Error ? error.message : fallback
+  return NextResponse.json({ error: message }, { status: 500 })
+}
 
 export async function GET(request: Request) {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
 
     const { searchParams } = new URL(request.url)
     const insurer = searchParams.get('insurer') || undefined
@@ -29,18 +39,14 @@ export async function GET(request: Request) {
 
     return NextResponse.json(result)
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Failed to fetch financial income'
-    return NextResponse.json({ error: message }, { status: 500 })
+    return toErrorResponse(error, 'Failed to fetch financial income')
   }
 }
 
 export async function POST(request: Request) {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
 
     const body = await request.json()
 
@@ -71,7 +77,6 @@ export async function POST(request: Request) {
 
     return NextResponse.json(record, { status: 201 })
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Failed to create financial income'
-    return NextResponse.json({ error: message }, { status: 500 })
+    return toErrorResponse(error, 'Failed to create financial income')
   }
 }

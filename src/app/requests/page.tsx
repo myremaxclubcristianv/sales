@@ -7,9 +7,27 @@ import Link from 'next/link'
 export const dynamic = 'force-dynamic'
 
 export default async function PublicRequestsPage() {
-  let requests: Awaited<ReturnType<typeof getPublicRequests>> = []
+  let requests: Array<{
+    id: string
+    title?: string | null
+    client_name?: string | null
+    location?: string | null
+    locations?: string[] | null
+    property_type?: string | null
+    budget_min?: number | null
+    budget_max?: number | null
+    currency?: string | null
+    rooms_min?: number | null
+    bedrooms?: number | null
+    surface_min?: number | null
+    minimum_area?: number | null
+    financing_required?: boolean | null
+    preferred_locations?: string[] | null
+    notes?: string | null
+    created_at: string
+  }> = []
   try {
-    requests = await getPublicRequests()
+    requests = (await getPublicRequests()) as typeof requests
   } catch (err) {
     console.error('Error loading public requests:', err)
   }
@@ -150,7 +168,7 @@ export default async function PublicRequestsPage() {
                   )}
 
                   {/* Matching Property Lead Submission Box */}
-                  <RequestInquiryForm requestId={req.id} requestTitle={req.title} />
+                  <RequestInquiryForm requestId={req.id} requestTitle={req.title || 'Cerere Client'} />
                 </div>
               ))}
             </div>

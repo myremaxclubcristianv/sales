@@ -1,18 +1,16 @@
 import { getOpportunityById, updateOpportunity, deleteOpportunity } from '@/lib/db/opportunities'
-import { createClient } from '@/lib/supabase/server'
+import { requireAdminSession } from '@/lib/auth/admin-auth'
+import { recordAuditEvent } from '@/lib/db/audit'
 import { NextResponse } from 'next/server'
 
 interface RouteParams {
   params: Promise<{ id: string }>
 }
 
-export async function GET(request: Request, props: RouteParams) {
+export async function GET(_request: Request, props: RouteParams) {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
 
     const { id } = await props.params
     const opportunity = await getOpportunityById(id)
@@ -30,16 +28,21 @@ export async function GET(request: Request, props: RouteParams) {
 
 export async function PATCH(request: Request, props: RouteParams) {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
 
     const { id } = await props.params
     const body = await request.json()
 
     const opportunity = await updateOpportunity(id, body)
+    await recordAuditEvent({
+      actorId: auth.user.id,
+      actorEmail: auth.user.email,
+      entityType: 'opportunity',
+      entityId: id,
+      action: 'UPDATE',
+      changedFields: Object.keys(body || {}),
+    })
     return NextResponse.json({ opportunity })
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to update opportunity'
@@ -47,16 +50,20 @@ export async function PATCH(request: Request, props: RouteParams) {
   }
 }
 
-export async function DELETE(request: Request, props: RouteParams) {
+export async function DELETE(_request: Request, props: RouteParams) {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
 
     const { id } = await props.params
     await deleteOpportunity(id)
+    await recordAuditEvent({
+      actorId: auth.user.id,
+      actorEmail: auth.user.email,
+      entityType: 'opportunity',
+      entityId: id,
+      action: 'DELETE',
+    })
     return NextResponse.json({ success: true })
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to delete opportunity'

@@ -1,15 +1,13 @@
 import { NextResponse } from 'next/server'
 import { getViewings, createViewing } from '@/lib/db/viewings'
 import { createActivity } from '@/lib/db/activities'
-import { createClient } from '@/lib/supabase/server'
+import { requireAdminSession } from '@/lib/auth/admin-auth'
+import { recordAuditEvent } from '@/lib/db/audit'
 
 export async function GET(request: Request) {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
 
     const { searchParams } = new URL(request.url)
     const clientId = searchParams.get('client_id') || undefined
@@ -26,11 +24,9 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
+    const user = auth.user
 
     const body = await request.json()
 
@@ -66,6 +62,15 @@ export async function POST(request: Request) {
     } catch {
       // Activity logging best-effort
     }
+
+    await recordAuditEvent({
+      actorId: user.id,
+      actorEmail: user.email,
+      action: 'CREATE',
+      entityType: 'viewing',
+      entityId: newViewing?.id,
+      metadata: { client_id: body.client_id, property_id: body.property_id, status: body.status || 'SCHEDULED' },
+    })
 
     return NextResponse.json(newViewing, { status: 201 })
   } catch (error: unknown) {

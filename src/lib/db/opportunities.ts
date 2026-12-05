@@ -132,12 +132,14 @@ export async function getPipelineSummary() {
   const opportunities = await getOpportunities()
   const stages = ['PROSPECT', 'QUALIFIED', 'PROPOSAL', 'NEGOTIATION', 'CLOSED_WON', 'CLOSED_LOST'] as const
 
+  type OppSummaryRow = { stage?: string | null; value?: number | string | null; probability?: number | null }
+  const oppRows = opportunities as OppSummaryRow[]
   const summary = stages.map((stage) => {
-    const stageItems = opportunities.filter((op) => op.stage === stage)
+    const stageItems = oppRows.filter((op) => op.stage === stage)
     const count = stageItems.length
-    const totalValue = stageItems.reduce((sum, item) => sum + (Number(item.value) || 0), 0)
+    const totalValue = stageItems.reduce((sum: number, item) => sum + (Number(item.value) || 0), 0)
     const weightedValue = stageItems.reduce(
-      (sum, item) => sum + (Number(item.value) || 0) * ((item.probability || 0) / 100),
+      (sum: number, item) => sum + (Number(item.value) || 0) * ((item.probability || 0) / 100),
       0
     )
     return {

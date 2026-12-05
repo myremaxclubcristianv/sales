@@ -17,7 +17,17 @@ const PIPELINE_STAGES = [
 ]
 
 export default async function CreditPipelinePage() {
-  const cases = await getCreditCases()
+  const cases = (await getCreditCases()) as Array<{
+    id: string
+    status: string
+    amount?: number | null
+    currency?: string | null
+    purpose?: string | null
+    institution?: string | null
+    notes?: string | null
+    client?: { first_name?: string | null; last_name?: string | null; phone?: string | null } | null
+    created_at?: string | null
+  }>
 
   // Pipeline metrics
   const activeCases = cases.filter((c) => c.status !== 'COMPLETED' && c.status !== 'LOST')

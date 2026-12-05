@@ -76,18 +76,21 @@ CREATE INDEX IF NOT EXISTS idx_chestertons_requests_id_intern ON public.chestert
 ALTER TABLE public.chestertons_requests ENABLE ROW LEVEL SECURITY;
 
 -- RLS Policies: Authenticated CRM users / profiles have full read/write access
+DROP POLICY IF EXISTS "Authenticated users can view chestertons requests" ON public.chestertons_requests;
 CREATE POLICY "Authenticated users can view chestertons requests"
   ON public.chestertons_requests
   FOR SELECT
   TO authenticated
   USING (true);
 
+DROP POLICY IF EXISTS "Authenticated users can insert chestertons requests" ON public.chestertons_requests;
 CREATE POLICY "Authenticated users can insert chestertons requests"
   ON public.chestertons_requests
   FOR INSERT
   TO authenticated
   WITH CHECK (true);
 
+DROP POLICY IF EXISTS "Authenticated users can update chestertons requests" ON public.chestertons_requests;
 CREATE POLICY "Authenticated users can update chestertons requests"
   ON public.chestertons_requests
   FOR UPDATE
@@ -96,8 +99,10 @@ CREATE POLICY "Authenticated users can update chestertons requests"
   WITH CHECK (true);
 
 -- Anonymous users cannot access private client request records
+DROP POLICY IF EXISTS "Deny anonymous access to chestertons requests" ON public.chestertons_requests;
 CREATE POLICY "Deny anonymous access to chestertons requests"
   ON public.chestertons_requests
   FOR ALL
   TO anon
   USING (false);
+

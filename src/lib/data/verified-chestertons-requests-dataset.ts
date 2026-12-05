@@ -66,6 +66,8 @@ export interface ChestertonsRequest {
   last_contact_at?: string | null
   next_follow_up_at?: string | null
   crm_notes?: string | null
+  latest_note?: string | null
+  latest_note_at?: string | null
   activities?: import('../types/chestertons-workflow').ChestertonsActivityItem[]
 
   // Full raw dictionary of all 38 original columns

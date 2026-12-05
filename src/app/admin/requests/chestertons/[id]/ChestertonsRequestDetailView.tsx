@@ -38,7 +38,7 @@ import { ChestertonsStatusSelect } from '@/components/ChestertonsStatusSelect'
 import { CopyButton } from '@/components/CopyButton'
 
 interface ChestertonsRequestDetailViewProps {
-  request: ChestertonsRequest
+  request: ChestertonsRequest & { persistence?: { available: boolean; reason?: string } }
 }
 
 export function ChestertonsRequestDetailView({ request }: ChestertonsRequestDetailViewProps) {
@@ -55,6 +55,8 @@ export function ChestertonsRequestDetailView({ request }: ChestertonsRequestDeta
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [followUpDateInput, setFollowUpDateInput] = useState('')
   const [savingFollowUp, setSavingFollowUp] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const persistence = request.persistence || { available: true }
 
   const isActive = request.parsed_status === 'Activa'
   const isRetracted = request.parsed_status === 'Retrasa'
@@ -78,20 +80,17 @@ export function ChestertonsRequestDetailView({ request }: ChestertonsRequestDeta
     }).format(num)
   }
 
-  const handleStatusChange = (newStatus: ChestertonsCrmStatus) => {
+  const handleStatusChange = (
+    newStatus: ChestertonsCrmStatus,
+    result?: { activity?: ChestertonsActivityItem | null }
+  ) => {
+    // Invoked only after the server confirmed the write.
+    setActionError(null)
     setCrmStatus(newStatus)
-    // Add local status change activity to timeline
-    const statusActivity: ChestertonsActivityItem = {
-      id: `local-status-${Date.now()}`,
-      request_id: request.import_source_id,
-      activity_type: 'STATUS_CHANGE',
-      status_from: crmStatus,
-      status_to: newStatus,
-      note: `Status modificat: ${crmStatus} → ${newStatus}`,
-      created_at: new Date().toISOString(),
-      created_by: 'Agent CRM',
+    if (result?.activity) {
+      const serverActivity = result.activity
+      setActivities((prev) => [serverActivity, ...prev])
     }
-    setActivities([statusActivity, ...activities])
   }
 
   const handleAddActivity = async (e: React.FormEvent) => {
@@ -99,10 +98,11 @@ export function ChestertonsRequestDetailView({ request }: ChestertonsRequestDeta
     if (!noteText.trim() || isSubmitting) return
 
     setIsSubmitting(true)
+    setActionError(null)
     const nowIso = new Date().toISOString()
 
     try {
-      const res = await fetch(`/api/requests/chestertons/${request.import_source_id}/activities`, {
+      const res = await fetch(`/api/requests/chestertons/${encodeURIComponent(request.import_source_id)}/activities`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -111,18 +111,21 @@ export function ChestertonsRequestDetailView({ request }: ChestertonsRequestDeta
         }),
       })
 
-      if (res.ok) {
-        const createdActivity = await res.json()
-        setActivities([createdActivity, ...activities])
-        setNoteText('')
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data?.id) {
+        throw new Error(data?.error || 'Activitatea nu a putut fi salvată.')
+      }
 
-        // If contact action, update last contact
-        if (['CALL', 'WHATSAPP', 'EMAIL', 'MEETING', 'VIEWING'].includes(selectedActivityType)) {
-          setLastContactAt(nowIso)
-        }
+      setActivities((prev) => [data as ChestertonsActivityItem, ...prev])
+      setNoteText('')
+
+      // If contact action, update last contact
+      if (['CALL', 'WHATSAPP', 'EMAIL', 'MEETING', 'VIEWING'].includes(selectedActivityType)) {
+        setLastContactAt(nowIso)
       }
     } catch (err) {
-      console.error('Failed to save activity:', err)
+      // Typed text is kept in the composer; the error is shown instead of a false success.
+      setActionError(err instanceof Error ? err.message : 'Activitatea nu a putut fi salvată.')
     } finally {
       setIsSubmitting(false)
     }
@@ -130,32 +133,27 @@ export function ChestertonsRequestDetailView({ request }: ChestertonsRequestDeta
 
   const handleSaveFollowUp = async (dateVal: string | null) => {
     setSavingFollowUp(true)
+    setActionError(null)
     try {
-      const res = await fetch(`/api/requests/chestertons/${request.import_source_id}`, {
+      const res = await fetch(`/api/requests/chestertons/${encodeURIComponent(request.import_source_id)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ next_follow_up_at: dateVal }),
+        body: JSON.stringify({
+          next_follow_up_at: dateVal ? new Date(dateVal).toISOString() : null,
+        }),
       })
 
-      if (res.ok) {
-        setNextFollowUpAt(dateVal)
-        if (dateVal) {
-          const followUpAct: ChestertonsActivityItem = {
-            id: `local-fu-${Date.now()}`,
-            request_id: request.import_source_id,
-            activity_type: 'FOLLOW_UP',
-            note: `Follow-up programat pentru: ${new Date(dateVal).toLocaleString('ro-RO')}`,
-            created_at: new Date().toISOString(),
-            created_by: 'Agent CRM',
-          }
-          setActivities([followUpAct, ...activities])
-        }
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        throw new Error(data?.error || 'Follow-up-ul nu a putut fi salvat.')
       }
+
+      setNextFollowUpAt(data.next_follow_up_at ?? null)
+      setFollowUpDateInput('')
     } catch (err) {
-      console.error('Failed to update follow-up:', err)
+      setActionError(err instanceof Error ? err.message : 'Follow-up-ul nu a putut fi salvat.')
     } finally {
       setSavingFollowUp(false)
-      setFollowUpDateInput('')
     }
   }
 
@@ -194,6 +192,23 @@ export function ChestertonsRequestDetailView({ request }: ChestertonsRequestDeta
 
   return (
     <div className="space-y-6">
+      {!persistence.available && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 text-sm text-rose-800 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-200"
+        >
+          <strong className="block font-bold">Salvarea nu este disponibilă</strong>
+          <span>{persistence.reason || 'Baza de date nu este accesibilă.'}</span>
+        </div>
+      )}
+      {actionError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300"
+        >
+          {actionError}
+        </div>
+      )}
       {/* Top Navigation & Breadcrumbs */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <Link

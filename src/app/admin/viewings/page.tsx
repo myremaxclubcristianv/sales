@@ -20,7 +20,7 @@ export default async function AdminViewingsPage() {
     last_name: c.last_name,
   }))
 
-  const propertyOptions = properties.map((p) => ({
+  const propertyOptions = properties.map((p: { id: string; title: string; location: string | null; price: number | null; currency: string | null }) => ({
     id: p.id,
     title: p.title,
     location: p.location,

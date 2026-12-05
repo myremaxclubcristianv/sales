@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getIncomeById, updateIncome, deleteIncome } from '@/lib/db/insurance-financial'
-import { createClient } from '@/lib/supabase/server'
+import { requireAdminSession } from '@/lib/auth/admin-auth'
+import { recordAuditEvent } from '@/lib/db/audit'
 
 interface RouteContext {
   params: Promise<{ id: string }>
@@ -8,11 +9,8 @@ interface RouteContext {
 
 export async function GET(request: Request, context: RouteContext) {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
 
     const { id } = await context.params
     const income = await getIncomeById(id)
@@ -29,11 +27,8 @@ export async function GET(request: Request, context: RouteContext) {
 
 export async function PUT(request: Request, context: RouteContext) {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
 
     const { id } = await context.params
     const body = await request.json()
@@ -55,6 +50,15 @@ export async function PUT(request: Request, context: RouteContext) {
       return NextResponse.json({ error: 'Income not found or update failed' }, { status: 404 })
     }
 
+    await recordAuditEvent({
+      actorId: auth.user.id,
+      actorEmail: auth.user.email,
+      entityType: 'insurance_financial_income',
+      entityId: id,
+      action: 'UPDATE',
+      changedFields: Object.keys(updateData),
+    })
+
     return NextResponse.json(updated)
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to update income'
@@ -64,14 +68,20 @@ export async function PUT(request: Request, context: RouteContext) {
 
 export async function DELETE(request: Request, context: RouteContext) {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
 
     const { id } = await context.params
     const success = await deleteIncome(id)
+    if (success) {
+      await recordAuditEvent({
+        actorId: auth.user.id,
+        actorEmail: auth.user.email,
+        entityType: 'insurance_financial_income',
+        entityId: id,
+        action: 'DELETE',
+      })
+    }
     return NextResponse.json({ success })
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to delete income'

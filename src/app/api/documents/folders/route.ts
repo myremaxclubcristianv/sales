@@ -1,16 +1,12 @@
-import { createClient as createServerClient } from '@/lib/supabase/server'
+import { requireAdminSession } from '@/lib/auth/admin-auth'
 import { createDocumentFolder } from '@/lib/db/documents'
 import { NextResponse } from 'next/server'
 
 export async function POST(request: Request) {
   try {
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
     const body = await request.json()
-    const supabase = await createServerClient()
-    
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
 
     const folder = await createDocumentFolder(body)
     return NextResponse.json({ folder }, { status: 201 })

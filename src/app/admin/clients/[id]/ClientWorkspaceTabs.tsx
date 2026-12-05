@@ -12,6 +12,11 @@ import { SecureClientDocumentVault } from '@/components/SecureClientDocumentVaul
 import { EditClientModal } from '@/components/EditClientModal'
 import { ClientStatusSelect } from '@/components/ClientStatusSelect'
 import {
+  bucharestLocalToIso,
+  formatBucharestDate,
+  formatBucharestTime,
+} from '@/lib/utils/bucharest-time'
+import {
   Shield,
   Phone,
   Mail,
@@ -88,6 +93,58 @@ export function ClientWorkspaceTabs({
   const [activeTab, setActiveTab] = useState<string>(initialTab)
   const [showCnp, setShowCnp] = useState(false)
   const [editModalOpen, setEditModalOpen] = useState(false)
+  const [lifecycleLoading, setLifecycleLoading] = useState(false)
+  const [lifecycleError, setLifecycleError] = useState<string | null>(null)
+
+  const handleToggleArchive = async () => {
+    if (lifecycleLoading) return
+    const isArchived = client.status === 'ARCHIVED'
+    const nextStatus = isArchived ? 'ACTIVE' : 'ARCHIVED'
+    setLifecycleLoading(true)
+    setLifecycleError(null)
+    try {
+      const res = await fetch(`/api/clients/${client.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: nextStatus }),
+      })
+      const payload = await res.json().catch(() => null)
+      if (!res.ok) {
+        setLifecycleError(payload?.error || 'Actualizarea statusului a eșuat.')
+        return
+      }
+      router.refresh()
+    } catch {
+      setLifecycleError('Eroare de rețea la actualizarea clientului.')
+    } finally {
+      setLifecycleLoading(false)
+    }
+  }
+
+  const handleProtectedDelete = async () => {
+    if (lifecycleLoading) return
+    const typed = window.prompt('Tastați DELETE pentru a confirma ștergerea permanentă a clientului:')
+    if (typed !== 'DELETE') return
+    setLifecycleLoading(true)
+    setLifecycleError(null)
+    try {
+      const res = await fetch(`/api/clients/${client.id}`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirmDelete: 'DELETE' }),
+      })
+      const payload = await res.json().catch(() => null)
+      if (!res.ok) {
+        setLifecycleError(payload?.error || 'Ștergerea clientului a eșuat.')
+        return
+      }
+      router.push('/admin/clients')
+    } catch {
+      setLifecycleError('Eroare de rețea la ștergerea clientului.')
+    } finally {
+      setLifecycleLoading(false)
+    }
+  }
 
   // Follow-up modal & actions state
   const [followUpModalOpen, setFollowUpModalOpen] = useState(false)
@@ -198,11 +255,10 @@ export function ClientWorkspaceTabs({
 
   const handleOpenEditFollowUp = (item: FollowUpRow) => {
     setEditingFollowUp(item)
-    const d = new Date(item.due_date)
     setFollowUpForm({
       reason: item.reason,
-      due_date: !isNaN(d.getTime()) ? d.toISOString().slice(0, 10) : item.due_date.slice(0, 10),
-      due_time: !isNaN(d.getTime()) ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '11:00',
+      due_date: formatBucharestDate(item.due_date),
+      due_time: formatBucharestTime(item.due_date),
       priority: item.priority || 'NORMAL',
       notes: item.notes || '',
       status: item.status || 'PENDING',
@@ -219,7 +275,7 @@ export function ClientWorkspaceTabs({
     setFollowUpLoading(true)
 
     try {
-      const dueDateTime = `${followUpForm.due_date}T${followUpForm.due_time}:00`
+      const dueDateTime = bucharestLocalToIso(followUpForm.due_date, followUpForm.due_time)
 
       if (editingFollowUp) {
         const res = await fetch(`/api/follow-ups/${editingFollowUp.id}`, {
@@ -494,12 +550,35 @@ export function ClientWorkspaceTabs({
             <Button
               size="sm"
               variant="outline"
+              onClick={handleToggleArchive}
+              disabled={lifecycleLoading}
+              className="gap-1.5 text-xs h-9"
+            >
+              <span>{client.status === 'ARCHIVED' ? 'Restaurează' : 'Arhivează'}</span>
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={handleProtectedDelete}
+              disabled={lifecycleLoading}
+              className="gap-1.5 text-xs h-9 text-rose-600 hover:bg-rose-50"
+            >
+              <span>Șterge</span>
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
               onClick={() => handleTabChange('activities')}
               className="gap-1.5 text-xs h-9"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Activitate</span>
             </Button>
+            {lifecycleError && (
+              <p role="alert" className="w-full text-xs font-medium text-rose-600 pt-1">
+                {lifecycleError}
+              </p>
+            )}
             {/* Quick Action: + NEXT FOLLOW-UP */}
             <Button
               size="sm"

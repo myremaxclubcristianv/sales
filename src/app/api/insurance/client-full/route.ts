@@ -1,17 +1,14 @@
 import { NextResponse } from 'next/server'
 import { createInsuranceClientFull } from '@/lib/db/insurance'
+import { requireAdminSession } from '@/lib/auth/admin-auth'
 import { createClient as createServerClient } from '@/lib/supabase/server'
+import { validateCnp } from '@/lib/utils/cnp'
+import { recordAuditEvent } from '@/lib/db/audit'
 
 export async function POST(request: Request) {
   try {
-    const supabase = await createServerClient()
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
 
     const payload = await request.json()
 
@@ -27,6 +24,18 @@ export async function POST(request: Request) {
         { error: 'Cel puțin un număr de telefon sau o adresă de email este obligatorie' },
         { status: 400 }
       )
+    }
+
+    let normalizedCnp: string | null = null
+    if (typeof payload?.client?.cnp === 'string' && payload.client.cnp.trim() !== '') {
+      const cnpCheck = validateCnp(payload.client.cnp)
+      if (!cnpCheck.isValid) {
+        return NextResponse.json(
+          { error: cnpCheck.error || 'CNP invalid' },
+          { status: 400 }
+        )
+      }
+      normalizedCnp = cnpCheck.normalized || payload.client.cnp.replace(/\D/g, '')
     }
 
     // Policy validation if policy is provided
@@ -75,6 +84,52 @@ export async function POST(request: Request) {
         { status: 500 }
       )
     }
+
+    // Persist validated CNP on canonical public.clients row without overwriting non-null existing CNP
+    if (normalizedCnp) {
+      const supabase = await createServerClient()
+      const { data: existingClient } = await supabase
+        .from('clients')
+        .select('id, cnp')
+        .eq('id', result.client_id)
+        .maybeSingle()
+
+      let cnpWarning: string | null = null
+      if (existingClient && !existingClient.cnp) {
+        const { error: cnpUpdateError } = await supabase
+          .from('clients')
+          .update({ cnp: normalizedCnp, updated_at: new Date().toISOString() })
+          .eq('id', result.client_id)
+        if (cnpUpdateError) {
+          console.error('[Insurance Client Full] Failed to persist CNP after RPC:', cnpUpdateError)
+          cnpWarning = `Clientul a fost creat, însă CNP-ul nu a putut fi salvat (${cnpUpdateError.message}).`
+        }
+      }
+
+      await recordAuditEvent({
+        actorId: auth.user.id,
+        actorEmail: auth.user.email,
+        entityType: 'client',
+        entityId: result.client_id,
+        action: 'CREATE',
+        changedFields: ['first_name', 'last_name', ...(normalizedCnp && !cnpWarning ? ['cnp'] : [])],
+        metadata: cnpWarning ? { cnp_partial_failure: true } : undefined,
+      })
+
+      return NextResponse.json(
+        cnpWarning ? { ...result, warnings: [cnpWarning] } : result,
+        { status: 201 }
+      )
+    }
+
+    await recordAuditEvent({
+      actorId: auth.user.id,
+      actorEmail: auth.user.email,
+      entityType: 'client',
+      entityId: result.client_id,
+      action: 'CREATE',
+      changedFields: ['first_name', 'last_name'],
+    })
 
     return NextResponse.json(result, { status: 201 })
   } catch (error: unknown) {
