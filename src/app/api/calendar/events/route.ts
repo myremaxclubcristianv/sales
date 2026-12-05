@@ -1,14 +1,11 @@
-import { createClient as createServerClient } from '@/lib/supabase/server'
+import { requireAdminSession } from '@/lib/auth/admin-auth'
 import { getMasterCalendarEvents } from '@/lib/db/calendar'
 import { NextResponse } from 'next/server'
 
 export async function GET(request: Request) {
   try {
-    const supabase = await createServerClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
 
     const { searchParams } = new URL(request.url)
     const year = searchParams.get('year') ? parseInt(searchParams.get('year')!, 10) : undefined

@@ -67,15 +67,15 @@ export default async function AdminPropertyDetailPage(props: PageProps) {
 
   // Calculate matching buyer requests
   const matchedRequests = allRequests
-    .map((req) => {
+    .map((req: Parameters<typeof calculatePropertyRequestMatch>[1] & { id: string; title?: string | null; buyer?: { first_name?: string | null; last_name?: string | null } | null; client?: { first_name?: string | null; last_name?: string | null } | null; budget_max?: number | null; currency?: string | null; locations?: string[] | null }) => {
       const match = calculatePropertyRequestMatch(property!, req)
       return {
         request: req,
         match,
       }
     })
-    .filter((m) => m.match.score >= 50)
-    .sort((a, b) => b.match.score - a.match.score)
+    .filter((m: { match: { score: number } }) => m.match.score >= 50)
+    .sort((a: { match: { score: number } }, b: { match: { score: number } }) => b.match.score - a.match.score)
 
   const primaryMedia = property.media?.find((m) => m.is_primary) || property.media?.[0]
   const formattedPrice = property.price
@@ -218,7 +218,10 @@ export default async function AdminPropertyDetailPage(props: PageProps) {
 
           {matchedRequests.length > 0 && (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 mt-4">
-              {matchedRequests.slice(0, 3).map(({ request: req, match }) => (
+              {matchedRequests.slice(0, 3).map(({ request: req, match }: {
+                request: Parameters<typeof calculatePropertyRequestMatch>[1] & { id: string; title?: string | null; buyer?: { first_name?: string | null; last_name?: string | null } | null; client?: { first_name?: string | null; last_name?: string | null } | null; budget_max?: number | null; currency?: string | null; locations?: string[] | null }
+                match: ReturnType<typeof calculatePropertyRequestMatch>
+              }) => (
                 <Link
                   key={req.id}
                   href={`/admin/requests/${req.id}`}
@@ -294,7 +297,14 @@ export default async function AdminPropertyDetailPage(props: PageProps) {
                 </p>
               ) : (
                 <div className="space-y-2.5">
-                  {propertyViewings.map((v) => (
+                  {propertyViewings.map((v: {
+                    id: string
+                    status: string
+                    interest?: string | null
+                    feedback?: string | null
+                    date: string
+                    client?: { first_name?: string | null; last_name?: string | null } | null
+                  }) => (
                     <div
                       key={v.id}
                       className="p-3 bg-slate-50 rounded-xl border border-slate-200/80 flex items-center justify-between text-xs"
@@ -341,7 +351,16 @@ export default async function AdminPropertyDetailPage(props: PageProps) {
                 </p>
               ) : (
                 <div className="space-y-2.5">
-                  {propertyOffers.map((o) => (
+                  {propertyOffers.map((o: {
+                    id: string
+                    offer_price?: number | null
+                    asking_price?: number | null
+                    currency?: string | null
+                    status?: string | null
+                    offer_date?: string | null
+                    party?: string | null
+                    client?: { first_name?: string | null; last_name?: string | null } | null
+                  }) => (
                     <div
                       key={o.id}
                       className="p-3 bg-slate-50 rounded-xl border border-slate-200/80 flex items-center justify-between text-xs"

@@ -2,15 +2,13 @@ import { NextResponse } from 'next/server'
 import { getCreditCases, createCreditCase } from '@/lib/db/credit'
 import { createActivity } from '@/lib/db/activities'
 import { createFollowUp } from '@/lib/db/follow-ups'
-import { createClient } from '@/lib/supabase/server'
+import { requireAdminSession } from '@/lib/auth/admin-auth'
+import { recordAuditEvent } from '@/lib/db/audit'
 
 export async function GET(request: Request) {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
 
     const { searchParams } = new URL(request.url)
     const clientId = searchParams.get('client_id') || undefined
@@ -26,11 +24,9 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
+    const user = auth.user
 
     const body = await request.json()
 
@@ -80,6 +76,15 @@ export async function POST(request: Request) {
     } catch {
       // Best-effort
     }
+
+    await recordAuditEvent({
+      actorId: user.id,
+      actorEmail: user.email,
+      action: 'CREATE',
+      entityType: 'credit_case',
+      entityId: newCase?.id,
+      metadata: { client_id: body.client_id, purpose: body.purpose, status: body.status || 'LEAD' },
+    })
 
     return NextResponse.json(newCase, { status: 201 })
   } catch (error: unknown) {

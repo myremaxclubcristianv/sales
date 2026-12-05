@@ -8,11 +8,16 @@ import {
 } from '@/lib/types/chestertons-workflow'
 import { ChevronDown, Check, Loader2 } from 'lucide-react'
 
+export interface ChestertonsStatusChangeResult {
+  crm_status?: string
+  activity?: import('@/lib/types/chestertons-workflow').ChestertonsActivityItem | null
+}
+
 interface ChestertonsStatusSelectProps {
   requestId: string
   currentStatus?: string | null
   size?: 'sm' | 'md' | 'lg'
-  onStatusChange?: (newStatus: ChestertonsCrmStatus) => void
+  onStatusChange?: (newStatus: ChestertonsCrmStatus, result?: ChestertonsStatusChangeResult) => void
   disabled?: boolean
   className?: string
 }
@@ -31,6 +36,8 @@ export function ChestertonsStatusSelect({
   const [prevStatus, setPrevStatus] = useState(currentStatus)
   const [isOpen, setIsOpen] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const savingRef = useRef(false)
   const dropdownRef = useRef<HTMLDivElement>(null)
 
   if (currentStatus !== prevStatus) {
@@ -67,34 +74,45 @@ export function ChestertonsStatusSelect({
   }, [isOpen])
 
   const handleSelect = async (newStatus: ChestertonsCrmStatus) => {
-    if (newStatus === status || saving || disabled) {
+    if (newStatus === status || savingRef.current || disabled) {
       setIsOpen(false)
       return
     }
 
     const previousStatus = status
+    // Optimistic update — rolled back below if the server does not confirm the write.
+    savingRef.current = true
     setStatus(newStatus)
     setIsOpen(false)
     setSaving(true)
+    setErrorMessage(null)
 
     try {
-      const res = await fetch(`/api/requests/chestertons/${requestId}`, {
+      const res = await fetch(`/api/requests/chestertons/${encodeURIComponent(requestId)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ crm_status: newStatus }),
       })
 
+      const data: ChestertonsStatusChangeResult & { error?: string } = await res
+        .json()
+        .catch(() => ({}))
+
       if (!res.ok) {
-        throw new Error('Failed to update status')
+        throw new Error(data.error || 'Statusul nu a putut fi salvat.')
+      }
+      if (data.crm_status !== newStatus) {
+        throw new Error('Serverul nu a confirmat noul status.')
       }
 
       if (onStatusChange) {
-        onStatusChange(newStatus)
+        onStatusChange(newStatus, data)
       }
     } catch (err) {
-      console.error('Failed to update Chestertons CRM status:', err)
       setStatus(previousStatus)
+      setErrorMessage(err instanceof Error ? err.message : 'Statusul nu a putut fi salvat.')
     } finally {
+      savingRef.current = false
       setSaving(false)
     }
   }
@@ -162,6 +180,15 @@ export function ChestertonsStatusSelect({
               )
             })}
           </div>
+        </div>
+      )}
+
+      {errorMessage && (
+        <div
+          role="alert"
+          className="absolute left-0 top-full mt-1 z-40 w-64 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-medium text-rose-700 shadow-sm dark:border-rose-800 dark:bg-rose-950/80 dark:text-rose-300 whitespace-normal"
+        >
+          {errorMessage}
         </div>
       )}
     </div>

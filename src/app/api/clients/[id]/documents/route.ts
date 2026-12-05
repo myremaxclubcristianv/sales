@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
-import { createClient as createServerClient } from '@/lib/supabase/server'
+import { requireAdminSession } from '@/lib/auth/admin-auth'
+import { verifyVaultSession } from '@/lib/security/vault'
 import {
   getClientVaultDocuments,
   uploadClientVaultDocument,
@@ -12,20 +13,24 @@ interface Params {
   params: Promise<{ id: string }>
 }
 
-export async function GET(_request: Request, props: Params) {
+export async function GET(request: Request, props: Params) {
   try {
-    const supabase = await createServerClient()
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    // 1. Authenticate single CRM admin
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
 
     const { id } = await props.params
-    const docs = await getClientVaultDocuments(id)
 
+    // 2. Verify Layer 2 Vault Session Token
+    const vaultSessionToken = request.headers.get('x-vault-session')
+    if (!verifyVaultSession(vaultSessionToken, id)) {
+      return NextResponse.json(
+        { error: 'Vault-ul este blocat. Introduceți parola pentru a accesa documentele private.' },
+        { status: 403 }
+      )
+    }
+
+    const docs = await getClientVaultDocuments(id)
     return NextResponse.json(docs)
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to fetch client documents'
@@ -35,16 +40,22 @@ export async function GET(_request: Request, props: Params) {
 
 export async function POST(request: Request, props: Params) {
   try {
-    const supabase = await createServerClient()
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    // 1. Authenticate single CRM admin
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
+    const user = auth.user
 
     const { id } = await props.params
+
+    // 2. Verify Layer 2 Vault Session Token
+    const vaultSessionToken = request.headers.get('x-vault-session')
+    if (!verifyVaultSession(vaultSessionToken, id)) {
+      return NextResponse.json(
+        { error: 'Vault-ul este blocat. Introduceți parola pentru a încărca documente.' },
+        { status: 403 }
+      )
+    }
+
     const formData = await request.formData()
     const file = formData.get('file') as File | null
     const category = (formData.get('category') as VaultDocumentCategory) || 'ALTELE'

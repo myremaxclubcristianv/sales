@@ -1,16 +1,12 @@
 import { convertContactToClient } from '@/lib/db/contacts'
-import { createClient as createServerClient } from '@/lib/supabase/server'
+import { requireAdminSession } from '@/lib/auth/admin-auth'
+import { recordAuditEvent } from '@/lib/db/audit'
 import { NextResponse } from 'next/server'
 
 export async function POST(request: Request) {
   try {
-    const supabase = await createServerClient()
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
 
     const body = await request.json()
     const { contactId, category, source, interest_summary } = body
@@ -23,6 +19,15 @@ export async function POST(request: Request) {
       category: category || 'REAL_ESTATE',
       source: source || 'DIRECT_CONTACT',
       interest_summary: interest_summary || undefined,
+    })
+
+    await recordAuditEvent({
+      actorId: auth.user.id,
+      actorEmail: auth.user.email,
+      action: 'UPDATE',
+      entityType: 'contact',
+      entityId: contactId,
+      metadata: { converted_to_client: true, category: category || 'REAL_ESTATE', source: source || 'DIRECT_CONTACT' },
     })
 
     return NextResponse.json({ success: true, ...result }, { status: 200 })

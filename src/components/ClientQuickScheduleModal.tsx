@@ -13,6 +13,7 @@ import {
   X, 
   AlertCircle 
 } from 'lucide-react'
+import { bucharestLocalToIso } from '@/lib/utils/bucharest-time'
 
 interface ClientQuickScheduleModalProps {
   clientId: string
@@ -222,12 +223,11 @@ export function ClientQuickScheduleModal({
     setSaveError(null)
 
     try {
-      // Build ISO due date
+      // Build Europe/Bucharest UTC ISO due date
       const y = selectedDate.getFullYear()
       const m = String(selectedDate.getMonth() + 1).padStart(2, '0')
       const d = String(selectedDate.getDate()).padStart(2, '0')
-      const timeStr = selectedTime ? `${selectedTime}:00` : '10:00:00'
-      const dueDateTime = `${y}-${m}-${d}T${timeStr}`
+      const dueDateTime = bucharestLocalToIso(`${y}-${m}-${d}`, selectedTime || '10:00')
 
       // 1. Persist to /api/follow-ups with log_activity: true (single consistent server operation)
       const res = await fetch('/api/follow-ups', {

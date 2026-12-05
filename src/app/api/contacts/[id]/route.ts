@@ -1,5 +1,6 @@
 import { deleteContact, getContactById, updateContact } from '@/lib/db/contacts'
-import { createClient as createServerClient } from '@/lib/supabase/server'
+import { requireAdminSession } from '@/lib/auth/admin-auth'
+import { recordAuditEvent } from '@/lib/db/audit'
 import { normalizePhone } from '@/lib/utils/phone'
 import { NextResponse } from 'next/server'
 
@@ -7,15 +8,10 @@ interface Params {
   params: Promise<{ id: string }>
 }
 
-export async function GET(request: Request, props: Params) {
+export async function GET(_request: Request, props: Params) {
   try {
-    const supabase = await createServerClient()
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
 
     const { id } = await props.params
     const contact = await getContactById(id)
@@ -28,13 +24,8 @@ export async function GET(request: Request, props: Params) {
 
 export async function PATCH(request: Request, props: Params) {
   try {
-    const supabase = await createServerClient()
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
 
     const { id } = await props.params
     const body = await request.json()
@@ -50,6 +41,14 @@ export async function PATCH(request: Request, props: Params) {
     }
 
     const updated = await updateContact(id, body)
+    await recordAuditEvent({
+      actorId: auth.user.id,
+      actorEmail: auth.user.email,
+      action: 'UPDATE',
+      entityType: 'contact',
+      entityId: id,
+      metadata: { updated_fields: Object.keys(body || {}) },
+    })
     return NextResponse.json({ contact: updated })
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to update contact'
@@ -57,18 +56,20 @@ export async function PATCH(request: Request, props: Params) {
   }
 }
 
-export async function DELETE(request: Request, props: Params) {
+export async function DELETE(_request: Request, props: Params) {
   try {
-    const supabase = await createServerClient()
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
 
     const { id } = await props.params
     await deleteContact(id)
+    await recordAuditEvent({
+      actorId: auth.user.id,
+      actorEmail: auth.user.email,
+      action: 'DELETE',
+      entityType: 'contact',
+      entityId: id,
+    })
     return NextResponse.json({ success: true })
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to delete contact'

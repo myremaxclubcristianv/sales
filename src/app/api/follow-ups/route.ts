@@ -1,17 +1,18 @@
 import { createClient as createServerClient } from '@/lib/supabase/server'
+import { requireAdminSession } from '@/lib/auth/admin-auth'
 import { createFollowUp } from '@/lib/db/follow-ups'
 import { createActivity } from '@/lib/db/activities'
+import { recordAuditEvent } from '@/lib/db/audit'
 import { NextResponse } from 'next/server'
 
 export async function POST(request: Request) {
   try {
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
+    const user = auth.user
+
     const body = await request.json()
     const supabase = await createServerClient()
-    
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
 
     const { log_activity = false, ...followUpPayload } = body
 
@@ -34,6 +35,14 @@ export async function POST(request: Request) {
 
       // If RPC executed successfully, return atomic result
       if (!rpcError && rpcData) {
+        await recordAuditEvent({
+          actorId: user.id,
+          actorEmail: user.email,
+          action: 'CREATE',
+          entityType: 'follow_up',
+          entityId: (rpcData as { followUp?: { id?: string } })?.followUp?.id || followUpPayload.client_id,
+          metadata: { client_id: followUpPayload.client_id, log_activity: true, atomic_rpc: true },
+        })
         return NextResponse.json(rpcData, { status: 201 })
       }
 
@@ -92,6 +101,15 @@ export async function POST(request: Request) {
         )
       }
     }
+
+    await recordAuditEvent({
+      actorId: user.id,
+      actorEmail: user.email,
+      action: 'CREATE',
+      entityType: 'follow_up',
+      entityId: followUp?.id,
+      metadata: { client_id: followUpPayload.client_id, log_activity },
+    })
 
     return NextResponse.json({ followUp, activity }, { status: 201 })
   } catch (error: unknown) {

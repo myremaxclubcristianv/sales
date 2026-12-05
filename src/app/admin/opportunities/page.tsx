@@ -15,9 +15,19 @@ const STAGES = [
 ]
 
 export default async function OpportunitiesPage() {
-  let opportunities: Awaited<ReturnType<typeof getOpportunities>> = []
+  let opportunities: Array<{
+    id: string
+    title: string
+    stage: string
+    type?: string | null
+    value?: number | null
+    probability?: number | null
+    expected_close_date?: string | null
+    client_id?: string
+    client?: { first_name?: string | null; last_name?: string | null } | null
+  }> = []
   try {
-    opportunities = await getOpportunities()
+    opportunities = (await getOpportunities()) as typeof opportunities
   } catch (err) {
     console.error('Error loading opportunities:', err)
   }

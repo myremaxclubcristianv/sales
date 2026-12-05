@@ -7,6 +7,7 @@ import {
   FinancialPersistenceError,
 } from '@/lib/db/insurance-financial'
 import { requireAdminSession } from '@/lib/auth/admin-auth'
+import { recordAuditEvent } from '@/lib/db/audit'
 
 function toErrorResponse(error: unknown, fallback: string) {
   if (error instanceof FinancialValidationError || error instanceof FinancialPersistenceError) {
@@ -71,6 +72,15 @@ export async function PUT(request: Request, context: RouteContext) {
       return NextResponse.json({ error: 'Expense not found or update failed' }, { status: 404 })
     }
 
+    await recordAuditEvent({
+      actorId: auth.user.id,
+      actorEmail: auth.user.email,
+      entityType: 'insurance_financial_expense',
+      entityId: id,
+      action: 'UPDATE',
+      changedFields: Object.keys(updateData),
+    })
+
     return NextResponse.json(updated)
   } catch (error: unknown) {
     return toErrorResponse(error, 'Failed to update expense')
@@ -84,6 +94,15 @@ export async function DELETE(request: Request, context: RouteContext) {
 
     const { id } = await context.params
     const success = await deleteExpense(id)
+    if (success) {
+      await recordAuditEvent({
+        actorId: auth.user.id,
+        actorEmail: auth.user.email,
+        entityType: 'insurance_financial_expense',
+        entityId: id,
+        action: 'DELETE',
+      })
+    }
     return NextResponse.json({ success })
   } catch (error: unknown) {
     return toErrorResponse(error, 'Failed to delete expense')

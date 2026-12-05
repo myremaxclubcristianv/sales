@@ -1,53 +1,85 @@
 import crypto from 'crypto'
 
 /**
- * Generate a cryptographically secure random vault password in format:
- * CV-VLT-XXXX-XXXX-XXXX
- * Uses unambiguous characters (excluding 0, 1, I, O to avoid manual transcription errors).
+ * Authoritative Server-Side Deterministic Client Vault Password Derivation.
+ * Generated strictly and exclusively from the client's first name field in the CRM.
+ *
+ * Algorithm:
+ * 1. Normalize the first-name value (trim, first word token, remove diacritics, keep A-Z).
+ * 2. Convert to uppercase.
+ * 3. Final 2 letters reversed.
+ * 4. First 2 letters reversed.
+ * 5. Add letter count of normalized first name.
+ * 6. Add digit immediately preceding that letter count.
+ *
+ * Mandatory Canonical Examples:
+ * - CRISTIAN  -> NARC87
+ * - MARIA     -> AIAM54
+ * - ION       -> NOOI32
+ * - ALEXANDRU -> URLA98
  */
-export function generateVaultPassword(): string {
-  const chars = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'
-  const getChunk = () => {
-    const bytes = crypto.randomBytes(4)
-    let str = ''
-    for (let i = 0; i < 4; i++) {
-      str += chars[bytes[i] % chars.length]
-    }
-    return str
+export function deriveClientVaultPassword(firstName: string | null | undefined): string | null {
+  if (!firstName || typeof firstName !== 'string') {
+    return null
   }
-  return `CV-VLT-${getChunk()}-${getChunk()}-${getChunk()}`
+
+  // 1. Extract the first name segment before whitespace or hyphen separators
+  const segments = firstName.trim().split(/[\s\-]+/)
+  const firstWord = segments.find((s) => s && s.trim().length > 0) || ''
+  if (!firstWord) return null
+
+  // 2. Remove diacritics and non-alphabetic characters
+  const normalized = firstWord
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z]/g, '')
+    .toUpperCase()
+
+  if (normalized.length < 2) {
+    return null
+  }
+
+  const len = normalized.length
+  const lastTwo = normalized.slice(-2)
+  const lastTwoReversed = lastTwo[1] + lastTwo[0]
+
+  const firstTwo = normalized.slice(0, 2)
+  const firstTwoReversed = firstTwo[1] + firstTwo[0]
+
+  const countStr = `${len}`
+  const precedingDigit = `${len - 1}`
+
+  return `${lastTwoReversed}${firstTwoReversed}${countStr}${precedingDigit}`
 }
 
 /**
- * Hash a vault password using scrypt with a cryptographically secure 16-byte random salt.
+ * Verify a user's vault password attempt against the client's deterministic password.
+ * Uses crypto.timingSafeEqual to prevent timing side-channel attacks.
  */
-export function hashVaultPassword(password: string): string {
-  const cleanPwd = password.trim()
-  const salt = crypto.randomBytes(16).toString('hex')
-  const derivedKey = crypto.scryptSync(cleanPwd, salt, 64)
-  return `${salt}:${derivedKey.toString('hex')}`
-}
+export function verifyDeterministicVaultPassword(
+  attempt: string | null | undefined,
+  firstName: string | null | undefined
+): boolean {
+  if (!attempt || !firstName) return false
 
-/**
- * Verify a vault password against a stored scrypt hash using timing-safe comparison.
- */
-export function verifyVaultPassword(password: string, storedHash: string): boolean {
-  try {
-    const cleanPwd = password.trim()
-    const [salt, keyHex] = storedHash.split(':')
-    if (!salt || !keyHex) return false
+  const expectedPassword = deriveClientVaultPassword(firstName)
+  if (!expectedPassword) return false
 
-    const expectedKey = Buffer.from(keyHex, 'hex')
-    const actualKey = crypto.scryptSync(cleanPwd, salt, 64)
+  const cleanAttempt = attempt.trim().toUpperCase()
 
-    if (expectedKey.length !== actualKey.length) return false
-    return crypto.timingSafeEqual(expectedKey, actualKey)
-  } catch {
+  const attemptBuf = Buffer.from(cleanAttempt, 'utf8')
+  const expectedBuf = Buffer.from(expectedPassword, 'utf8')
+
+  if (attemptBuf.length !== expectedBuf.length) {
     return false
   }
+
+  return crypto.timingSafeEqual(attemptBuf, expectedBuf)
 }
 
-const VAULT_SECRET = process.env.SUPABASE_SERVICE_ROLE_KEY || 'vault-secure-session-secret-key-crm'
+function getVaultSecret(): string {
+  return process.env.SUPABASE_SERVICE_ROLE_KEY || 'vault-secure-session-secret-key-crm'
+}
 
 /**
  * Generate a short-lived HMAC-SHA256 signed session token for an unlocked vault session (default: 30 minutes).
@@ -56,7 +88,7 @@ export function signVaultSession(clientId: string, expiresInMinutes: number = 30
   const expiresAt = Date.now() + expiresInMinutes * 60 * 1000
   const payload = `${clientId}:${expiresAt}`
   const signature = crypto
-    .createHmac('sha256', VAULT_SECRET)
+    .createHmac('sha256', getVaultSecret())
     .update(payload)
     .digest('hex')
   return `${payload}:${signature}`
@@ -79,7 +111,7 @@ export function verifyVaultSession(token: string | null | undefined, clientId: s
 
     const payload = `${tokenClientId}:${expiresAtStr}`
     const expectedSig = crypto
-      .createHmac('sha256', VAULT_SECRET)
+      .createHmac('sha256', getVaultSecret())
       .update(payload)
       .digest('hex')
 

@@ -1,10 +1,9 @@
-import { createAdminClient } from '@/lib/supabase/admin'
 import {
-  generateVaultPassword,
-  hashVaultPassword,
-  verifyVaultPassword,
+  deriveClientVaultPassword,
+  verifyDeterministicVaultPassword,
   signVaultSession,
 } from '@/lib/security/vault'
+import { getClientById } from './clients'
 
 export interface ClientVaultStatus {
   isConfigured: boolean
@@ -13,250 +12,130 @@ export interface ClientVaultStatus {
   failedAttempts: number
 }
 
-// In-memory fallback cache for runtime resilience
-interface RuntimeVaultState {
-  passwordHash: string
+// In-memory rate limiting and lockout state
+interface ClientLockoutState {
   failedAttempts: number
   lockedUntil: number | null
-  updatedAt: string
 }
-const runtimeVaults = new Map<string, RuntimeVaultState>()
+const lockoutTracker = new Map<string, ClientLockoutState>()
 
 /**
- * Get the Vault security status for a client
+ * Get the Vault security status for a client.
+ * In the deterministic strategy, every CRM client with a valid first name is automatically configured.
  */
 export async function getClientVaultStatus(clientId: string): Promise<ClientVaultStatus> {
   const normId = clientId.trim()
 
-  try {
-    const admin = createAdminClient()
-    const { data, error } = await admin
-      .from('client_vaults')
-      .select('vault_password_hash, failed_attempts, locked_until')
-      .eq('client_id', normId)
-      .maybeSingle()
-
-    if (!error && data) {
-      const isLocked = Boolean(data.locked_until && new Date(data.locked_until).getTime() > Date.now())
-      return {
-        isConfigured: true,
-        isLocked,
-        lockedUntil: data.locked_until,
-        failedAttempts: data.failed_attempts || 0,
-      }
-    }
-  } catch (err) {
-    console.warn('Supabase client_vaults check failed, checking runtime cache:', err)
-  }
-
-  // Runtime cache fallback
-  const cached = runtimeVaults.get(normId)
-  if (cached) {
-    const isLocked = Boolean(cached.lockedUntil && cached.lockedUntil > Date.now())
+  const client = await getClientById(normId).catch(() => null)
+  if (!client) {
     return {
-      isConfigured: true,
-      isLocked,
-      lockedUntil: cached.lockedUntil ? new Date(cached.lockedUntil).toISOString() : null,
-      failedAttempts: cached.failedAttempts,
+      isConfigured: false,
+      isLocked: true,
+      lockedUntil: null,
+      failedAttempts: 0,
     }
   }
+
+  const expectedPassword = deriveClientVaultPassword(client.first_name)
+  const isConfigured = Boolean(expectedPassword)
+
+  const lockState = lockoutTracker.get(normId)
+  const isLockedOut = Boolean(lockState?.lockedUntil && lockState.lockedUntil > Date.now())
 
   return {
-    isConfigured: false,
-    isLocked: false,
-    lockedUntil: null,
-    failedAttempts: 0,
+    isConfigured,
+    isLocked: true,
+    lockedUntil: isLockedOut && lockState?.lockedUntil ? new Date(lockState.lockedUntil).toISOString() : null,
+    failedAttempts: lockState?.failedAttempts || 0,
   }
 }
 
 /**
- * Setup or Reset a Client Vault.
- * Generates a cryptographically secure random password, hashes it with scrypt,
- * stores ONLY the hash in the database, and returns the plaintext password ONCE.
- */
-export async function setupOrResetClientVault(
-  clientId: string,
-  _userId?: string | null
-): Promise<{ success: boolean; password: string; plaintextPassword: string; isNew: boolean }> {
-  const normId = clientId.trim()
-  const plaintextPassword = generateVaultPassword()
-  const hash = hashVaultPassword(plaintextPassword)
-  const nowIso = new Date().toISOString()
-
-  // Store in runtime cache
-  runtimeVaults.set(normId, {
-    passwordHash: hash,
-    failedAttempts: 0,
-    lockedUntil: null,
-    updatedAt: nowIso,
-  })
-
-  // Persist to Supabase
-  try {
-    const admin = createAdminClient()
-    
-    // Check if vault already exists
-    const { data: existing } = await admin
-      .from('client_vaults')
-      .select('id')
-      .eq('client_id', normId)
-      .maybeSingle()
-
-    if (existing) {
-      await admin
-        .from('client_vaults')
-        .update({
-          vault_password_hash: hash,
-          failed_attempts: 0,
-          locked_until: null,
-          updated_at: nowIso,
-        })
-        .eq('client_id', normId)
-    } else {
-      await admin.from('client_vaults').insert({
-        client_id: normId,
-        vault_password_hash: hash,
-        failed_attempts: 0,
-        locked_until: null,
-        created_at: nowIso,
-        updated_at: nowIso,
-      })
-    }
-  } catch (err) {
-    console.warn('Supabase client_vaults insert fallback to runtime cache:', err)
-  }
-
-  return { success: true, password: plaintextPassword, plaintextPassword, isNew: true }
-}
-
-/**
- * Unlock a Client Vault with password verification & rate limiting / brute-force protection.
+ * Unlock a Client Vault using deterministic first-name password verification & brute-force rate limiting.
  */
 export async function unlockClientVault(
   clientId: string,
   passwordAttempt: string
-): Promise<{ success: boolean; sessionToken?: string; error?: string; remainingAttempts?: number; lockedUntil?: string }> {
+): Promise<{
+  success: boolean
+  sessionToken?: string
+  error?: string
+  remainingAttempts?: number
+  lockedUntil?: string
+}> {
   const normId = clientId.trim()
-  const cleanPassword = passwordAttempt.trim()
-  let storedHash: string | null = null
-  let currentFailedAttempts = 0
-  let currentLockedUntil: string | null = null
+  const cleanPassword = (passwordAttempt || '').trim()
 
-  try {
-    const admin = createAdminClient()
-    const { data } = await admin
-      .from('client_vaults')
-      .select('vault_password_hash, failed_attempts, locked_until')
-      .eq('client_id', normId)
-      .maybeSingle()
-
-    if (data) {
-      storedHash = data.vault_password_hash
-      currentFailedAttempts = data.failed_attempts || 0
-      currentLockedUntil = data.locked_until
-    }
-  } catch (err) {
-    console.warn('Supabase fetch failed during unlock:', err)
+  const client = await getClientById(normId).catch(() => null)
+  if (!client) {
+    return { success: false, error: 'Clientul nu a fost găsit în sistem.' }
   }
 
-  if (!storedHash) {
-    const cached = runtimeVaults.get(normId)
-    if (cached) {
-      storedHash = cached.passwordHash
-      currentFailedAttempts = cached.failedAttempts
-      currentLockedUntil = cached.lockedUntil ? new Date(cached.lockedUntil).toISOString() : null
+  const lockState = lockoutTracker.get(normId) || { failedAttempts: 0, lockedUntil: null }
+
+  // 1. Check Brute-Force Lockout
+  if (lockState.lockedUntil && lockState.lockedUntil > Date.now()) {
+    const minutesLeft = Math.ceil((lockState.lockedUntil - Date.now()) / (60 * 1000))
+    const lockedUntilIso = new Date(lockState.lockedUntil).toISOString()
+    return {
+      success: false,
+      error: `Vault-ul este blocat temporar din motive de securitate. Încercați din nou peste ${minutesLeft} minute.`,
+      lockedUntil: lockedUntilIso,
     }
   }
 
-  if (!storedHash) {
-    return { success: false, error: 'Vault-ul nu este configurat pentru acest client. Generați o parolă de acces.' }
-  }
-
-  // Check if locked due to brute-force protection
-  if (currentLockedUntil) {
-    const lockTime = new Date(currentLockedUntil).getTime()
-    if (lockTime > Date.now()) {
-      const minutesLeft = Math.ceil((lockTime - Date.now()) / (60 * 1000))
-      return {
-        success: false,
-        error: `Vault-ul este blocat temporar din motive de securitate. Încercați din nou peste ${minutesLeft} minute.`,
-        lockedUntil: currentLockedUntil,
-      }
-    }
-  }
-
-  // Timing-safe password verification
-  const isMatch = verifyVaultPassword(cleanPassword, storedHash)
+  // 2. Deterministic Verification
+  const isMatch = verifyDeterministicVaultPassword(cleanPassword, client.first_name)
 
   if (isMatch) {
-    // Reset failed attempts
-    runtimeVaults.set(normId, {
-      passwordHash: storedHash,
-      failedAttempts: 0,
-      lockedUntil: null,
-      updatedAt: new Date().toISOString(),
-    })
-
-    try {
-      const admin = createAdminClient()
-      await admin
-        .from('client_vaults')
-        .update({
-          failed_attempts: 0,
-          locked_until: null,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('client_id', normId)
-    } catch {
-      // Ignore
-    }
-
-    const sessionToken = signVaultSession(normId, 30) // 30 min session
+    // Reset failed attempts on success
+    lockoutTracker.delete(normId)
+    const sessionToken = signVaultSession(normId, 30) // 30-minute signed session
     return { success: true, sessionToken }
   } else {
     // Increment failed attempts
-    const newFailed = currentFailedAttempts + 1
-    let newLockedUntil: string | null = null
+    const newFailed = lockState.failedAttempts + 1
+    let newLockedUntil: number | null = null
 
-    // Rate limit: 5 failed attempts locks for 15 minutes
+    // 5 failed attempts -> 15 minute lockout
     if (newFailed >= 5) {
-      newLockedUntil = new Date(Date.now() + 15 * 60 * 1000).toISOString()
+      newLockedUntil = Date.now() + 15 * 60 * 1000
     }
 
-    runtimeVaults.set(normId, {
-      passwordHash: storedHash,
+    lockoutTracker.set(normId, {
       failedAttempts: newFailed,
-      lockedUntil: newLockedUntil ? new Date(newLockedUntil).getTime() : null,
-      updatedAt: new Date().toISOString(),
+      lockedUntil: newLockedUntil,
     })
 
-    try {
-      const admin = createAdminClient()
-      await admin
-        .from('client_vaults')
-        .update({
-          failed_attempts: newFailed,
-          locked_until: newLockedUntil,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('client_id', normId)
-    } catch {
-      // Ignore
-    }
-
     if (newLockedUntil) {
+      const lockedUntilIso = new Date(newLockedUntil).toISOString()
       return {
         success: false,
         error: 'Ați depășit numărul maxim de încercări (5). Vault-ul a fost blocat pentru 15 minute.',
-        lockedUntil: newLockedUntil,
+        lockedUntil: lockedUntilIso,
       }
     }
 
     const remaining = 5 - newFailed
     return {
       success: false,
-      error: `Parolă incorectă. Încercări rămase: ${remaining}.`,
+      error: 'Parolă incorectă.',
       remainingAttempts: remaining,
     }
   }
 }
+
+/**
+ * Lock a Client Vault session.
+ */
+export async function lockClientVault(_clientId: string): Promise<{ success: boolean }> {
+  return { success: true }
+}
+
+/**
+ * Reset lockout state for a specific client.
+ */
+export function resetClientVaultLockout(clientId: string): void {
+  lockoutTracker.delete(clientId.trim())
+}
+

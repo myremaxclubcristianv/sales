@@ -1,4 +1,5 @@
 import { createClient as createServerClient } from '@/lib/supabase/server'
+import { requireAdminSession } from '@/lib/auth/admin-auth'
 import { addPropertyMedia, deletePropertyMedia } from '@/lib/db/properties'
 import { NextResponse } from 'next/server'
 
@@ -29,12 +30,9 @@ export async function POST(request: Request, props: RouteParams) {
       return NextResponse.json({ error: 'Media file size exceeds 25MB limit' }, { status: 400 })
     }
 
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
     const supabase = await createServerClient()
-    const { data: { user } } = await supabase.auth.getUser()
-
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
 
     const fileExt = (file.name.split('.').pop() || 'jpg').replace(/[^a-zA-Z0-9]/g, '')
     const fileName = `${Date.now()}-${Math.random().toString(36).substring(7)}.${fileExt}`
@@ -74,12 +72,8 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: 'mediaId required' }, { status: 400 })
     }
 
-    const supabase = await createServerClient()
-    const { data: { user } } = await supabase.auth.getUser()
-
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
 
     await deletePropertyMedia(mediaId)
     return NextResponse.json({ success: true })

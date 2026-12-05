@@ -6,9 +6,19 @@ import { Plus, Handshake, Calendar, User, Building, FileText } from 'lucide-reac
 export const dynamic = 'force-dynamic'
 
 export default async function OffersPage() {
-  let offers: Awaited<ReturnType<typeof getOffers>> = []
+  let offers: Array<{
+    id: string
+    status: string
+    offer_amount?: number | null
+    currency?: string | null
+    offer_date: string
+    client_id?: string
+    created_at: string
+    property?: { title?: string | null; price?: number | null } | null
+    client?: { first_name?: string | null; last_name?: string | null } | null
+  }> = []
   try {
-    offers = await getOffers()
+    offers = (await getOffers()) as typeof offers
   } catch (err) {
     console.error('Error loading offers:', err)
   }

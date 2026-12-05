@@ -1,4 +1,5 @@
 import { createClient as createServerClient } from '@/lib/supabase/server'
+import { requireAdminSession } from '@/lib/auth/admin-auth'
 import { createDocument } from '@/lib/db/documents'
 import { NextResponse } from 'next/server'
 
@@ -23,12 +24,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'File size exceeds maximum 50MB limit' }, { status: 400 })
     }
 
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
+    const user = auth.user
     const supabase = await createServerClient()
-    
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
 
     const fileExt = (file.name.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '')
     const DANGEROUS_EXTENSIONS = ['html', 'htm', 'svg', 'exe', 'bat', 'sh', 'php', 'js', 'vbs', 'cmd', 'ps1', 'cgi', 'jar', 'apk', 'msi', 'com', 'scr']

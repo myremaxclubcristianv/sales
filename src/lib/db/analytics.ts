@@ -69,14 +69,14 @@ export async function getRealDatabaseAnalytics(): Promise<RealAnalyticsOverview>
     supabase.from('offers').select('offer_amount, status, currency'),
   ])
 
-  const properties = propertiesRes.data || []
-  const requests = requestsRes.data || []
-  const leads = leadsRes.data || []
-  const insurance = insuranceRes.data || []
-  const credit = creditRes.data || []
-  const clients = clientsRes.data || []
-  const opportunities = opportunitiesRes.data || []
-  const offers = offersRes.data || []
+  const properties = (propertiesRes.data || []) as Array<{ price: number | null; property_status: string | null; public_visibility: boolean | null; currency: string | null }>
+  const requests = (requestsRes.data || []) as Array<{ budget_max: number | null; status: string | null; currency: string | null }>
+  const leads = (leadsRes.data || []) as Array<{ source: string | null; status: string | null; created_at: string | null }>
+  const insurance = (insuranceRes.data || []) as Array<{ premium: number | null; status: string | null; expiry_date: string; currency: string | null }>
+  const credit = (creditRes.data || []) as Array<{ amount: number | null; status: string | null; currency: string | null }>
+  const clients = (clientsRes.data || []) as Array<{ status: string | null; created_at: string | null }>
+  const opportunities = (opportunitiesRes.data || []) as Array<{ value: number | null; stage: string | null; probability: number | null; currency: string | null }>
+  const offers = (offersRes.data || []) as Array<{ offer_amount: number | null; status: string | null; currency: string | null }>
 
   // 1. Properties
   const activeProps = properties.filter((p) => p.property_status !== 'SOLD' && p.property_status !== 'ARCHIVED')

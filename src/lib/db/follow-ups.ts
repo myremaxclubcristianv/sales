@@ -192,10 +192,12 @@ export async function getFollowUpsByView(
       .not('date_of_birth', 'is', null)
 
     // Fetch acknowledged birthday activities for current year
+    const currentYearPrefix = String(new Date().getFullYear())
     const { data: birthdayActivities } = await supabase
       .from('activities')
       .select('client_id, date, title')
       .ilike('title', '%Urări de La Mulți Ani%')
+      .gte('date', `${currentYearPrefix}-01-01T00:00:00Z`)
 
     const acknowledgedClientIds = new Set<string>()
     for (const act of birthdayActivities || []) {

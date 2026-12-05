@@ -23,6 +23,7 @@ export function ChestertonsQuickNotePopover({
   const [justSaved, setJustSaved] = useState(false)
 
   const containerRef = useRef<HTMLDivElement>(null)
+  const savingRef = useRef(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
   // Handle click outside to close
@@ -55,13 +56,14 @@ export function ChestertonsQuickNotePopover({
 
   const handleSave = async () => {
     const trimmed = noteText.trim()
-    if (!trimmed || isSaving || disabled) return
+    if (!trimmed || savingRef.current || disabled) return
 
+    savingRef.current = true
     setIsSaving(true)
     setErrorMessage(null)
 
     try {
-      const res = await fetch(`/api/requests/chestertons/${requestId}/activities`, {
+      const res = await fetch(`/api/requests/chestertons/${encodeURIComponent(requestId)}/activities`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -70,9 +72,10 @@ export function ChestertonsQuickNotePopover({
         }),
       })
 
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}))
-        throw new Error(data.error || 'Eroare la salvarea notiței')
+      const data = await res.json().catch(() => ({}))
+
+      if (!res.ok || !data || !data.id) {
+        throw new Error(data?.error || 'Eroare la salvarea notiței')
       }
 
       setNoteText('')
@@ -80,16 +83,18 @@ export function ChestertonsQuickNotePopover({
       setJustSaved(true)
 
       if (onNoteSaved) {
-        onNoteSaved(trimmed)
+        onNoteSaved(data.note ?? trimmed)
       }
 
       setTimeout(() => {
         setJustSaved(false)
       }, 3000)
     } catch (err: unknown) {
+      // Text is intentionally kept so nothing typed is lost.
       const message = err instanceof Error ? err.message : 'Eroare la salvarea notiței'
       setErrorMessage(message)
     } finally {
+      savingRef.current = false
       setIsSaving(false)
     }
   }

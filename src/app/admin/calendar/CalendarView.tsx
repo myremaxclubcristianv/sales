@@ -28,6 +28,7 @@ import {
   Grid,
 } from 'lucide-react'
 import { formatDobDisplay } from '@/lib/utils/cnp'
+import { bucharestLocalToIso, buildDateStr, getBucharestTodayStr } from '@/lib/utils/bucharest-time'
 import { formatPhoneDisplay, getTelUrl, getWhatsAppUrl } from '@/lib/utils/phone'
 import type { MasterCalendarEvent } from '@/lib/db/calendar'
 
@@ -52,13 +53,32 @@ export function CalendarView({ initialEvents, initialUpcoming }: CalendarViewPro
   const [upcomingTab, setUpcomingTab] = useState<'today' | '7days' | '30days'>('today')
   const [selectedEvent, setSelectedEvent] = useState<MasterCalendarEvent | null>(null)
   const [actionLoading, setActionLoading] = useState(false)
+  const [rescheduleDate, setRescheduleDate] = useState('')
+  const [rescheduleTime, setRescheduleTime] = useState('09:00')
+  const [rescheduleTitle, setRescheduleTitle] = useState('')
+  const [rescheduleError, setRescheduleError] = useState<string | null>(null)
+  const [calendarNotice, setCalendarNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+  const [draggedEvent, setDraggedEvent] = useState<MasterCalendarEvent | null>(null)
+  const [dragOverDate, setDragOverDate] = useState<string | null>(null)
+
+  const openEventDetail = (ev: MasterCalendarEvent) => {
+    setSelectedEvent(ev)
+    setRescheduleDate(ev.date)
+    setRescheduleTime(ev.time || '09:00')
+    const rawTitle =
+      typeof ev.metadata?.rawTitle === 'string'
+        ? ev.metadata.rawTitle
+        : ev.title.replace(/^📋 Task:\s*/, '')
+    setRescheduleTitle(rawTitle)
+    setRescheduleError(null)
+  }
 
   // Follow-up quick create modal inside calendar
   const [quickFollowUpOpen, setQuickFollowUpOpen] = useState(false)
   const [newFollowUp, setNewFollowUp] = useState({
     client_id: '',
     reason: '',
-    due_date: new Date().toISOString().slice(0, 10),
+    due_date: getBucharestTodayStr(),
     due_time: '10:00',
     priority: 'NORMAL',
     notes: '',
@@ -124,14 +144,13 @@ export function CalendarView({ initialEvents, initialUpcoming }: CalendarViewPro
       events: MasterCalendarEvent[]
     }> = []
 
-    const todayStr = new Date().toISOString().slice(0, 10)
+    const todayStr = getBucharestTodayStr()
 
     // Previous month filler days
     const prevMonthLastDay = new Date(year, month, 0).getDate()
     for (let i = startDayOfWeek - 1; i >= 0; i--) {
       const d = prevMonthLastDay - i
-      const prevDate = new Date(year, month - 1, d)
-      const dateStr = prevDate.toISOString().slice(0, 10)
+      const dateStr = buildDateStr(year, month, d)
       days.push({
         dateStr,
         dayNum: d,
@@ -158,8 +177,7 @@ export function CalendarView({ initialEvents, initialUpcoming }: CalendarViewPro
     // Next month filler days to complete grid (multiples of 7)
     const remainingDays = (7 - (days.length % 7)) % 7
     for (let d = 1; d <= remainingDays; d++) {
-      const nextDate = new Date(year, month + 1, d)
-      const dateStr = nextDate.toISOString().slice(0, 10)
+      const dateStr = buildDateStr(year, month + 2, d)
       days.push({
         dateStr,
         dayNum: d,
@@ -171,6 +189,61 @@ export function CalendarView({ initialEvents, initialUpcoming }: CalendarViewPro
 
     return days
   }, [year, month, filteredEvents])
+
+  // Handle Reschedule (task or follow-up) via drag-and-drop or modal form
+  const executeReschedule = async (
+    ev: MasterCalendarEvent,
+    targetDate: string,
+    targetTime?: string,
+    updatedTitle?: string
+  ): Promise<boolean> => {
+    if (actionLoading) return false
+    setActionLoading(true)
+    setRescheduleError(null)
+    try {
+      if (ev.type === 'task') {
+        const taskId = typeof ev.metadata?.taskId === 'string' ? ev.metadata.taskId : ev.id.replace(/^task-/, '')
+        const payload: Record<string, unknown> = { due_date: targetDate }
+        if (updatedTitle && updatedTitle.trim()) payload.title = updatedTitle.trim()
+        const res = await fetch(`/api/tasks/${taskId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        })
+        if (!res.ok) {
+          const errBody = await res.json().catch(() => null)
+          throw new Error(errBody?.error || 'Reprogramarea sarcinii a eșuat.')
+        }
+        setCalendarNotice({ type: 'success', text: `Sarcina a fost reprogramată pentru ${targetDate}.` })
+        router.refresh()
+        return true
+      }
+
+      if (ev.type === 'follow_up' && ev.follow_up_id) {
+        const dueIso = bucharestLocalToIso(targetDate, targetTime || ev.time || '09:00')
+        const res = await fetch(`/api/follow-ups/${ev.follow_up_id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ due_date: dueIso }),
+        })
+        if (!res.ok) {
+          const errBody = await res.json().catch(() => null)
+          throw new Error(errBody?.error || 'Reprogramarea follow-up-ului a eșuat.')
+        }
+        setCalendarNotice({ type: 'success', text: `Follow-up reprogramat pentru ${targetDate}.` })
+        router.refresh()
+        return true
+      }
+      return false
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Eroare la reprogramare.'
+      setRescheduleError(msg)
+      setCalendarNotice({ type: 'error', text: msg })
+      return false
+    } finally {
+      setActionLoading(false)
+    }
+  }
 
   // Handle Complete Follow-up
   const handleCompleteFollowUp = async (followUpId: string) => {
@@ -228,7 +301,7 @@ export function CalendarView({ initialEvents, initialUpcoming }: CalendarViewPro
     }
     setActionLoading(true)
     try {
-      const dueDateTime = `${newFollowUp.due_date}T${newFollowUp.due_time}:00`
+      const dueDateTime = bucharestLocalToIso(newFollowUp.due_date, newFollowUp.due_time)
       const res = await fetch('/api/follow-ups', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -520,15 +593,53 @@ export function CalendarView({ initialEvents, initialUpcoming }: CalendarViewPro
           </div>
 
           {/* Days Grid */}
+          {calendarNotice && (
+            <div
+              role={calendarNotice.type === 'error' ? 'alert' : 'status'}
+              className={`mb-2 px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between ${
+                calendarNotice.type === 'error'
+                  ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                  : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+              }`}
+            >
+              <span>{calendarNotice.text}</span>
+              <button type="button" onClick={() => setCalendarNotice(null)} className="ml-2 font-bold cursor-pointer">
+                ✕
+              </button>
+            </div>
+          )}
           <div className="grid grid-cols-7 gap-1 sm:gap-2">
             {monthDays.map((day, idx) => {
               const hasEvents = day.events.length > 0
+              const isDropTarget = dragOverDate === day.dateStr
 
               return (
                 <div
                   key={`${day.dateStr}-${idx}`}
+                  onDragOver={(e) => {
+                    if (draggedEvent) {
+                      e.preventDefault()
+                      if (dragOverDate !== day.dateStr) setDragOverDate(day.dateStr)
+                    }
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverDate === day.dateStr) setDragOverDate(null)
+                  }}
+                  onDrop={async (e) => {
+                    e.preventDefault()
+                    setDragOverDate(null)
+                    if (draggedEvent && draggedEvent.date !== day.dateStr) {
+                      const ev = draggedEvent
+                      setDraggedEvent(null)
+                      await executeReschedule(ev, day.dateStr, ev.time || '09:00')
+                    } else {
+                      setDraggedEvent(null)
+                    }
+                  }}
                   className={`min-h-[90px] sm:min-h-[120px] p-1.5 sm:p-2 rounded-xl border transition-all flex flex-col justify-between ${
-                    day.isToday
+                    isDropTarget
+                      ? 'bg-blue-100/70 border-blue-500 ring-2 ring-blue-500/30'
+                      : day.isToday
                       ? 'bg-blue-50/50 border-blue-300 ring-2 ring-blue-500/20'
                       : day.isCurrentMonth
                       ? 'bg-white border-slate-100 hover:border-slate-300'
@@ -564,7 +675,13 @@ export function CalendarView({ initialEvents, initialUpcoming }: CalendarViewPro
                       return (
                         <div
                           key={ev.id}
-                          onClick={() => setSelectedEvent(ev)}
+                          draggable={ev.type === 'task' || ev.type === 'follow_up'}
+                          onDragStart={() => setDraggedEvent(ev)}
+                          onDragEnd={() => {
+                            setDraggedEvent(null)
+                            setDragOverDate(null)
+                          }}
+                          onClick={() => openEventDetail(ev)}
                           className={`p-1 sm:p-1.5 rounded-lg text-[10px] sm:text-[11px] font-semibold truncate cursor-pointer transition-all border ${
                             isBirthday
                               ? 'bg-pink-50 text-pink-900 border-pink-200 hover:bg-pink-100'
@@ -846,6 +963,51 @@ export function CalendarView({ initialEvents, initialUpcoming }: CalendarViewPro
               </div>
 
               <div className="flex items-center gap-2">
+                {(selectedEvent.type === 'task' || (selectedEvent.type === 'follow_up' && selectedEvent.follow_up_id)) && (
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault()
+                      if (!rescheduleDate) return
+                      const ok = await executeReschedule(selectedEvent, rescheduleDate, rescheduleTime, rescheduleTitle)
+                      if (ok) setSelectedEvent(null)
+                    }}
+                    className="flex flex-wrap items-center gap-2 w-full mb-2 p-2.5 bg-slate-50 rounded-xl border border-slate-200"
+                  >
+                    {selectedEvent.type === 'task' && (
+                      <input
+                        type="text"
+                        aria-label="Titlu sarcină"
+                        value={rescheduleTitle}
+                        onChange={(e) => setRescheduleTitle(e.target.value)}
+                        className="px-2 py-1 text-xs border border-slate-200 rounded-lg bg-white flex-1 min-w-[140px]"
+                      />
+                    )}
+                    <input
+                      type="date"
+                      aria-label="Reprogramează data"
+                      value={rescheduleDate}
+                      onChange={(e) => setRescheduleDate(e.target.value)}
+                      className="px-2 py-1 text-xs border border-slate-200 rounded-lg bg-white"
+                    />
+                    {selectedEvent.type === 'follow_up' && (
+                      <input
+                        type="time"
+                        aria-label="Reprogramează ora"
+                        value={rescheduleTime}
+                        onChange={(e) => setRescheduleTime(e.target.value)}
+                        className="px-2 py-1 text-xs border border-slate-200 rounded-lg bg-white"
+                      />
+                    )}
+                    <Button type="submit" size="sm" disabled={actionLoading} className="text-xs">
+                      {actionLoading ? 'Se salvează...' : 'Reprogramează'}
+                    </Button>
+                    {rescheduleError && (
+                      <p role="alert" className="text-xs text-rose-600 w-full">
+                        {rescheduleError}
+                      </p>
+                    )}
+                  </form>
+                )}
                 {selectedEvent.type === 'follow_up' && selectedEvent.follow_up_id && selectedEvent.status !== 'COMPLETED' && (
                   <>
                     <Button

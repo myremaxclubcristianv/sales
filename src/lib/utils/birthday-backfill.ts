@@ -270,7 +270,7 @@ export async function runBirthdayBackfill(customSupabase?: SupabaseClient): Prom
     const icEmail = (ic.email || '').toLowerCase().trim()
 
     // Check if matches an existing client
-    const existingClient = clientList.find((c) => {
+    const existingClient = clientList.find((c: { phone?: string | null; first_name?: string | null; last_name?: string | null; email?: string | null; cnp?: string | null }) => {
       const cPhone = cleanPhone(c.phone)
       const cName = cleanName(`${c.first_name} ${c.last_name}`)
       const cEmail = (c.email || '').toLowerCase().trim()

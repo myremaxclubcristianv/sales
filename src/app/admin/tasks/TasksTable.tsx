@@ -3,8 +3,9 @@
 import React, { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { CheckCircle2, Circle, Calendar, User, Building, Trash2 } from 'lucide-react'
+import { CheckCircle2, Circle, Calendar, User, Building, Trash2, Edit3, X } from 'lucide-react'
 import type { getTasks } from '@/lib/db/tasks'
+import { getBucharestTodayStr } from '@/lib/utils/bucharest-time'
 
 type TaskItem = Awaited<ReturnType<typeof getTasks>>[0]
 
@@ -16,8 +17,62 @@ export function TasksTable({ tasks }: Props) {
   const router = useRouter()
   const [filter, setFilter] = useState<'ALL' | 'TODO' | 'IN_PROGRESS' | 'DONE' | 'OVERDUE'>('ALL')
   const [updatingId, setUpdatingId] = useState<string | null>(null)
+  const [editingTask, setEditingTask] = useState<TaskItem | null>(null)
+  const [editTitle, setEditTitle] = useState('')
+  const [editDescription, setEditDescription] = useState('')
+  const [editDueDate, setEditDueDate] = useState('')
+  const [editPriority, setEditPriority] = useState('NORMAL')
+  const [editStatus, setEditStatus] = useState('TODO')
+  const [isSavingEdit, setIsSavingEdit] = useState(false)
+  const [editError, setEditError] = useState<string | null>(null)
 
-  const todayStr = new Date().toISOString().split('T')[0]
+  const todayStr = getBucharestTodayStr()
+
+  const openEditModal = (task: TaskItem) => {
+    setEditingTask(task)
+    setEditTitle(task.title)
+    setEditDescription(task.description || '')
+    setEditDueDate(task.due_date || '')
+    setEditPriority(task.priority || 'NORMAL')
+    setEditStatus(task.status || 'TODO')
+    setEditError(null)
+  }
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!editingTask || isSavingEdit) return
+    if (!editTitle.trim()) {
+      setEditError('Titlul sarcinii este obligatoriu.')
+      return
+    }
+
+    setIsSavingEdit(true)
+    setEditError(null)
+    try {
+      const res = await fetch(`/api/tasks/${editingTask.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: editTitle.trim(),
+          description: editDescription.trim() || null,
+          due_date: editDueDate || null,
+          priority: editPriority,
+          status: editStatus,
+        }),
+      })
+      const payload = await res.json().catch(() => null)
+      if (!res.ok) {
+        setEditError(payload?.error || 'Actualizarea sarcinii a eșuat.')
+        return
+      }
+      setEditingTask(null)
+      router.refresh()
+    } catch {
+      setEditError('Eroare de rețea la salvarea sarcinii.')
+    } finally {
+      setIsSavingEdit(false)
+    }
+  }
 
   const filteredTasks = tasks.filter((t) => {
     if (filter === 'TODO') return t.status === 'TODO'
@@ -185,7 +240,17 @@ export function TasksTable({ tasks }: Props) {
                 </div>
 
                 {/* Actions */}
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={updatingId === task.id}
+                    onClick={() => openEditModal(task)}
+                    className="p-1.5 text-slate-400 hover:text-blue-600 rounded-lg transition cursor-pointer"
+                    title="Editează / Reprogramează"
+                    aria-label={`Editează ${task.title}`}
+                  >
+                    <Edit3 className="w-4 h-4" />
+                  </button>
                   <button
                     disabled={updatingId === task.id}
                     onClick={() => deleteTask(task.id)}
@@ -198,6 +263,102 @@ export function TasksTable({ tasks }: Props) {
               </div>
             )
           })}
+        </div>
+      )}
+
+      {editingTask && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-sm font-bold text-slate-900">Editează &amp; Reprogramează Sarcină</h3>
+              <button
+                type="button"
+                onClick={() => setEditingTask(null)}
+                className="p-1 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveEdit} className="space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Titlu</label>
+                <input
+                  type="text"
+                  required
+                  value={editTitle}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Descriere</label>
+                <textarea
+                  rows={2}
+                  value={editDescription}
+                  onChange={(e) => setEditDescription(e.target.value)}
+                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl"
+                />
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Data limită</label>
+                  <input
+                    type="date"
+                    value={editDueDate}
+                    onChange={(e) => setEditDueDate(e.target.value)}
+                    className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Prioritate</label>
+                  <select
+                    value={editPriority}
+                    onChange={(e) => setEditPriority(e.target.value)}
+                    className="w-full px-2 py-2 text-xs border border-slate-200 rounded-xl"
+                  >
+                    <option value="LOW">LOW</option>
+                    <option value="NORMAL">NORMAL</option>
+                    <option value="HIGH">HIGH</option>
+                    <option value="URGENT">URGENT</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Status</label>
+                  <select
+                    value={editStatus}
+                    onChange={(e) => setEditStatus(e.target.value)}
+                    className="w-full px-2 py-2 text-xs border border-slate-200 rounded-xl"
+                  >
+                    <option value="TODO">TODO</option>
+                    <option value="IN_PROGRESS">IN PROGRESS</option>
+                    <option value="DONE">DONE</option>
+                    <option value="CANCELLED">CANCELLED</option>
+                  </select>
+                </div>
+              </div>
+              {editError && (
+                <p role="alert" className="text-xs font-medium text-rose-600">
+                  {editError}
+                </p>
+              )}
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingTask(null)}
+                  className="px-3.5 py-2 text-xs font-bold text-slate-600 bg-slate-100 rounded-xl cursor-pointer"
+                >
+                  Anulează
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingEdit}
+                  className="px-4 py-2 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-xl cursor-pointer"
+                >
+                  {isSavingEdit ? 'Se salvează...' : 'Salvează'}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </div>

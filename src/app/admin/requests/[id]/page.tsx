@@ -48,7 +48,15 @@ export default async function RequestDetailPage(props: PageProps) {
   } | null
 
   // Fetch all inventory properties to run deterministic matching
-  const allProperties = await getProperties()
+  const allProperties = (await getProperties()) as Array<
+    Parameters<typeof calculatePropertyRequestMatch>[0] & {
+      id: string
+      title?: string | null
+      price?: number | null
+      currency?: string | null
+      location?: string | null
+    }
+  >
 
   // Calculate matches and sort by score descending
   const matchedProperties = allProperties
@@ -62,7 +70,13 @@ export default async function RequestDetailPage(props: PageProps) {
     .sort((a, b) => b.match.score - a.match.score)
 
   // Fetch viewings for this client
-  const clientViewings = buyer ? await getViewings({ clientId: buyer.id }) : []
+  const clientViewings = (buyer ? await getViewings({ clientId: buyer.id }) : []) as Array<{
+    id: string
+    status?: string | null
+    date: string
+    interest?: string | null
+    property?: unknown
+  }>
 
   return (
     <PrivateLayout>
@@ -386,7 +400,7 @@ export default async function RequestDetailPage(props: PageProps) {
 
                         {/* Explainable Match Breakdown */}
                         <div className="mt-4 pt-3 border-t border-neutral-200/60 dark:border-neutral-800 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                          {match.criteria.map((c, cIdx) => (
+                          {match.criteria.map((c: { label: string; matched: boolean; detail: string }, cIdx: number) => (
                             <div key={cIdx} className="flex items-start gap-2">
                               {c.matched ? (
                                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />

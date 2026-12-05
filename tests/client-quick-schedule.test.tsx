@@ -163,10 +163,10 @@ describe('ClientQuickScheduleModal — Component & Error Scenarios', () => {
 
   it('ensures payload contains clientId, reason, due_date, and log_activity: true', async () => {
     const user = userEvent.setup()
-    let capturedBody: Record<string, unknown> | null = null
+    const capturedBodies: Array<Record<string, unknown>> = []
 
     global.fetch = vi.fn().mockImplementation((_url, init) => {
-      capturedBody = JSON.parse(init.body)
+      capturedBodies.push(JSON.parse(init.body))
       return Promise.resolve(
         new Response(JSON.stringify({ followUp: { id: 'fu-3' }, activity: { id: 'act-3' } }), {
           status: 201,
@@ -190,14 +190,15 @@ describe('ClientQuickScheduleModal — Component & Error Scenarios', () => {
     await user.click(saveBtn)
 
     await waitFor(() => {
-      expect(capturedBody).not.toBeNull()
+      expect(capturedBodies.length).toBeGreaterThan(0)
     })
+    const capturedBody = capturedBodies[0]
 
     expect(capturedBody.client_id).toBe(testClientId)
     expect(capturedBody.reason).toBe('Revenire ofertă')
     expect(capturedBody.log_activity).toBe(true)
     expect(capturedBody.priority).toBe('NORMAL')
-    expect(capturedBody.due_date).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00$/)
+    expect(capturedBody.due_date).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00(\.\d{3}Z)?$/)
   })
 })
 

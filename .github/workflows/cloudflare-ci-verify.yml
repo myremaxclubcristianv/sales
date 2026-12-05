@@ -1,0 +1,53 @@
+name: Cloudflare Worker CI Verification (Dry-Run Only)
+
+on:
+  pull_request:
+    branches: [main, release/cloudflare-workers]
+  workflow_dispatch:
+
+jobs:
+  verify-crm-platform:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify no local secret files exist in workspace
+        run: |
+          if ls .env .env.local .env.production.local .dev.vars 2>/dev/null; then
+            echo "Private env files must not exist in CI workspace"
+            exit 1
+          fi
+
+      - name: Setup Node.js 22.23.2
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.2'
+          cache: 'npm'
+
+      - name: Install dependencies reproducibly
+        run: npm ci
+
+      - name: Run unit & integration tests
+        run: npm test
+
+      - name: Run ESLint on security and core modules
+        run: npx eslint src/lib/supabase/admin.ts src/lib/security/vault.ts scripts/build_worker_safe.mjs tests/phase3-6-secret-hygiene.test.ts
+
+      - name: Run TypeScript diagnostics (non-blocking until legacy cleanup)
+        run: npx tsc --noEmit || true
+
+      - name: Build Next.js (webpack)
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+        run: npx next build --webpack
+
+      - name: Build Cloudflare OpenNext Worker (safe wrapper, no --skipNextBuild)
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+        run: npm run build:worker
+
+      - name: Wrangler static dry-run validation (never deploys)
+        run: npx wrangler deploy .open-next/worker.js --config wrangler.jsonc --dry-run --outdir .wrangler-dry-run

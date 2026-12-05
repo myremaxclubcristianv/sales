@@ -44,20 +44,22 @@ export async function getLeads(filters?: LeadFilterParams) {
   if (error) throw error
   if (!data || data.length === 0) return []
 
-  const campaignIds = Array.from(new Set(data.map((l) => l.campaign_id).filter(Boolean))) as string[]
+  type LeadRow = Record<string, unknown> & { campaign_id?: string | null }
+  const rows = data as LeadRow[]
+  const campaignIds = Array.from(new Set(rows.map((l) => l.campaign_id).filter(Boolean))) as string[]
   if (campaignIds.length > 0) {
     const { data: campaigns } = await supabase
       .from('campaigns')
       .select('id, name')
       .in('id', campaignIds)
-    const campaignMap = new Map((campaigns || []).map((c) => [c.id, c]))
-    return data.map((l) => ({
+    const campaignMap = new Map(((campaigns || []) as Array<{ id: string; name?: string | null }>).map((c) => [c.id, c]))
+    return rows.map((l) => ({
       ...l,
       campaign: l.campaign_id ? campaignMap.get(l.campaign_id) || null : null,
     }))
   }
 
-  return data.map((l) => ({ ...l, campaign: null }))
+  return rows.map((l) => ({ ...l, campaign: null }))
 }
 
 export async function getLeadById(id: string) {

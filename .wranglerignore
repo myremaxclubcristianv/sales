@@ -1,0 +1,9 @@
+.env*
+.dev.vars*
+!.env.example
+.git/
+node_modules/
+tests/
+scripts/
+supabase/
+*.md
