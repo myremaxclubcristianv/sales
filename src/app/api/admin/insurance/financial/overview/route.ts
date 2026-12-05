@@ -1,14 +1,11 @@
 import { NextResponse } from 'next/server'
 import { getFinancialOverview } from '@/lib/db/insurance-financial'
-import { createClient } from '@/lib/supabase/server'
+import { requireAdminSession } from '@/lib/auth/admin-auth'
 
 export async function GET(request: Request) {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const auth = await requireAdminSession()
+    if (!auth.success) return auth.response
 
     const { searchParams } = new URL(request.url)
     const year = searchParams.get('year') || undefined

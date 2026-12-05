@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useMemo } from 'react'
+import React, { useState, useMemo, useEffect, useRef } from 'react'
 import Link from 'next/link'
 import {
   Search,
@@ -30,14 +30,39 @@ import { CopyButton } from '@/components/CopyButton'
 
 interface ChestertonsRequestsViewProps {
   initialRequests: ChestertonsRequest[]
+  initialTotal?: number
+  initialPage?: number
+  initialPageSize?: number
+  initialTotalPages?: number
   metrics: ChestertonsMetrics
+  persistence?: { available: boolean; reason?: string }
 }
 
 export function ChestertonsRequestsView({
   initialRequests,
+  initialTotal,
+  initialPage = 1,
+  initialPageSize = 25,
+  initialTotalPages,
   metrics: initialMetrics,
+  persistence: initialPersistence = { available: true },
 }: ChestertonsRequestsViewProps) {
   const [requestsList, setRequestsList] = useState<ChestertonsRequest[]>(initialRequests)
+  const [metrics, setMetrics] = useState<ChestertonsMetrics>(initialMetrics)
+  const [persistence, setPersistence] = useState(initialPersistence)
+  const [totalFiltered, setTotalFiltered] = useState<number>(initialTotal ?? initialRequests.length)
+  const [totalPages, setTotalPages] = useState<number>(
+    initialTotalPages ?? (Math.ceil((initialTotal ?? initialRequests.length) / initialPageSize) || 1)
+  )
+  const [prevInitialRequests, setPrevInitialRequests] = useState(initialRequests)
+  if (initialRequests !== prevInitialRequests) {
+    setPrevInitialRequests(initialRequests)
+    setRequestsList(initialRequests)
+    setMetrics(initialMetrics)
+    setPersistence(initialPersistence)
+    setTotalFiltered(initialTotal ?? initialRequests.length)
+    setTotalPages(initialTotalPages ?? (Math.ceil((initialTotal ?? initialRequests.length) / initialPageSize) || 1))
+  }
   const [search, setSearch] = useState('')
   const [selectedCrmStatus, setSelectedCrmStatus] = useState<string>('ALL')
   const [selectedSourceStatusTab, setSelectedSourceStatusTab] = useState<'ALL' | 'Activa' | 'Retrasa'>('ALL')
@@ -46,38 +71,88 @@ export function ChestertonsRequestsView({
   const [selectedAgent, setSelectedAgent] = useState<string>('ALL')
   const [sortBy, setSortBy] = useState<'id' | 'buget' | 'date' | 'status'>('id')
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc')
-  const [page, setPage] = useState(1)
-  const pageSize = 25
+  const [page, setPage] = useState(initialPage)
+  const [pageSize, setPageSize] = useState(initialPageSize)
+  const [isLoading, setIsLoading] = useState(false)
+  const isFirstRender = useRef(true)
 
-  // List of all unique sources for dropdown
+  useEffect(() => {
+    if (isFirstRender.current) {
+      isFirstRender.current = false
+      return
+    }
+    const controller = new AbortController()
+    const timer = setTimeout(async () => {
+      setIsLoading(true)
+      try {
+        const params = new URLSearchParams()
+        params.set('page', String(page))
+        params.set('pageSize', String(pageSize))
+        params.set('sort_by', sortBy)
+        params.set('sort_order', sortOrder)
+        if (search.trim()) params.set('search', search.trim())
+        if (selectedCrmStatus !== 'ALL') params.set('crm_status', selectedCrmStatus)
+        if (selectedSourceStatusTab !== 'ALL') params.set('status', selectedSourceStatusTab)
+        if (selectedTypeTab !== 'ALL') params.set('tip_lead', selectedTypeTab)
+        if (selectedSursa !== 'ALL') params.set('sursa', selectedSursa)
+        if (selectedAgent !== 'ALL') params.set('agent', selectedAgent)
+
+        const res = await fetch(`/api/requests/chestertons?${params.toString()}`, {
+          signal: controller.signal,
+        })
+        if (!res.ok) return
+        const json = await res.json()
+        setRequestsList(json.requests || [])
+        setTotalFiltered(json.total ?? (json.requests?.length || 0))
+        setTotalPages(json.totalPages ?? 1)
+        if (json.metrics) setMetrics(json.metrics)
+        if (json.persistence) setPersistence(json.persistence)
+      } catch (err) {
+        if ((err as { name?: string })?.name !== 'AbortError') {
+          console.error('Failed to fetch Chestertons requests:', err)
+        }
+      } finally {
+        setIsLoading(false)
+      }
+    }, search.trim() ? 250 : 0)
+
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [
+    page,
+    pageSize,
+    search,
+    selectedCrmStatus,
+    selectedSourceStatusTab,
+    selectedTypeTab,
+    selectedSursa,
+    selectedAgent,
+    sortBy,
+    sortOrder,
+  ])
+
+  // List of all unique sources across full DB metrics
   const uniqueSources = useMemo(() => {
-    const set = new Set<string>()
-    requestsList.forEach((r) => {
-      if (r.sursa && r.sursa.trim()) set.add(r.sursa.trim())
-    })
-    return Array.from(set).sort()
-  }, [requestsList])
+    return Object.keys(metrics.sourceBreakdown || {})
+      .filter((s) => s !== 'Nespecificat')
+      .sort()
+  }, [metrics.sourceBreakdown])
 
-  // List of all unique agents
+  // List of all unique agents across full DB metrics
   const uniqueAgents = useMemo(() => {
-    const set = new Set<string>()
-    requestsList.forEach((r) => {
-      if (r.agent && r.agent.trim()) set.add(r.agent.trim())
-    })
-    return Array.from(set).sort()
-  }, [requestsList])
+    return Object.keys(metrics.agentBreakdown || {})
+      .filter((a) => a !== 'Nespecificat')
+      .sort()
+  }, [metrics.agentBreakdown])
 
-  // Dynamic CRM Status counts
-  const crmStatusCounts = useMemo(() => {
-    const counts: Record<string, number> = {}
-    requestsList.forEach((r) => {
-      const st = r.crm_status || 'NESUNAT'
-      counts[st] = (counts[st] || 0) + 1
-    })
-    return counts
-  }, [requestsList])
+  // Complete CRM Status counts from database metrics
+  const crmStatusCounts = metrics.crmStatusBreakdown || {}
 
   const handleRowStatusChange = (requestId: string, newStatus: ChestertonsCrmStatus) => {
+    const existing = requestsList.find((r) => r.import_source_id === requestId)
+    const oldStatus = existing?.crm_status || 'NESUNAT'
     setRequestsList((prev) =>
       prev.map((r) =>
         r.import_source_id === requestId
@@ -85,109 +160,29 @@ export function ChestertonsRequestsView({
           : r
       )
     )
+    if (oldStatus !== newStatus) {
+      setMetrics((prev) => ({
+        ...prev,
+        crmStatusBreakdown: {
+          ...prev.crmStatusBreakdown,
+          [oldStatus]: Math.max(0, (prev.crmStatusBreakdown[oldStatus] || 0) - 1),
+          [newStatus]: (prev.crmStatusBreakdown[newStatus] || 0) + 1,
+        },
+      }))
+    }
   }
 
   const handleQuickNoteSaved = (requestId: string, noteText: string) => {
     setRequestsList((prev) =>
       prev.map((r) =>
         r.import_source_id === requestId
-          ? { ...r, crm_notes: noteText }
+          ? { ...r, latest_note: noteText, latest_note_at: new Date().toISOString() }
           : r
       )
     )
   }
 
-  // Filter & Sort Logic
-  const filteredRequests = useMemo(() => {
-    return requestsList
-      .filter((r) => {
-        // CRM Status filter
-        if (selectedCrmStatus !== 'ALL') {
-          const rStatus = r.crm_status || 'NESUNAT'
-          if (rStatus !== selectedCrmStatus) return false
-        }
-
-        // Source Status tab filter (Activa / Retrasa)
-        if (selectedSourceStatusTab !== 'ALL') {
-          if (r.parsed_status !== selectedSourceStatusTab) return false
-        }
-
-        // Lead type filter
-        if (selectedTypeTab !== 'ALL') {
-          if (r.tip_lead !== selectedTypeTab) return false
-        }
-
-        // Sursa filter
-        if (selectedSursa !== 'ALL') {
-          if (selectedSursa === 'BLANK') {
-            if (r.sursa && r.sursa.trim() !== '') return false
-          } else if (r.sursa !== selectedSursa) {
-            return false
-          }
-        }
-
-        // Agent filter
-        if (selectedAgent !== 'ALL') {
-          if (r.agent !== selectedAgent) return false
-        }
-
-        // Free-text Search
-        if (search.trim()) {
-          const q = search.trim().toLowerCase()
-          const matches =
-            r.cumparator.toLowerCase().includes(q) ||
-            (r.email && r.email.toLowerCase().includes(q)) ||
-            (r.telefon && r.telefon.toLowerCase().includes(q)) ||
-            r.import_source_id.toLowerCase().includes(q) ||
-            (r.id_intern && r.id_intern.toLowerCase().includes(q)) ||
-            (r.agent && r.agent.toLowerCase().includes(q)) ||
-            (r.oras && r.oras.toLowerCase().includes(q)) ||
-            (r.sursa && r.sursa.toLowerCase().includes(q)) ||
-            (r.titlu && r.titlu.toLowerCase().includes(q)) ||
-            (r.observatii && r.observatii.toLowerCase().includes(q)) ||
-            (r.crm_status && r.crm_status.toLowerCase().includes(q))
-          if (!matches) return false
-        }
-
-        return true
-      })
-      .sort((a, b) => {
-        if (sortBy === 'id') {
-          const res = a.import_source_id.localeCompare(b.import_source_id, undefined, { numeric: true })
-          return sortOrder === 'asc' ? res : -res
-        } else if (sortBy === 'buget') {
-          const bA = a.parsed_buget2 || a.parsed_buget1 || 0
-          const bB = b.parsed_buget2 || b.parsed_buget1 || 0
-          return sortOrder === 'asc' ? bA - bB : bB - bA
-        } else if (sortBy === 'date') {
-          const dA = a.data_adaugare ? new Date(a.data_adaugare).getTime() : 0
-          const dB = b.data_adaugare ? new Date(b.data_adaugare).getTime() : 0
-          return sortOrder === 'asc' ? dA - dB : dB - dA
-        } else if (sortBy === 'status') {
-          const sA = a.crm_status || 'NESUNAT'
-          const sB = b.crm_status || 'NESUNAT'
-          return sortOrder === 'asc' ? sA.localeCompare(sB) : sB.localeCompare(sA)
-        }
-        return 0
-      })
-  }, [
-    requestsList,
-    selectedCrmStatus,
-    selectedSourceStatusTab,
-    selectedTypeTab,
-    selectedSursa,
-    selectedAgent,
-    search,
-    sortBy,
-    sortOrder,
-  ])
-
-  // Pagination
-  const totalPages = Math.ceil(filteredRequests.length / pageSize) || 1
-  const paginatedRequests = useMemo(() => {
-    const start = (page - 1) * pageSize
-    return filteredRequests.slice(start, start + pageSize)
-  }, [filteredRequests, page, pageSize])
+  const paginatedRequests = requestsList
 
   const formatCurrency = (val: string | null) => {
     if (!val) return '—'
@@ -213,7 +208,7 @@ export function ChestertonsRequestsView({
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
               CRM Workflow Activ
             </span>
-            <span className="text-xs text-slate-400">229 cereri</span>
+            <span className="text-xs text-slate-400">{metrics.totalRequests} cereri</span>
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
             Cereri Chestertons — Workflow & Management Vânzări
@@ -229,6 +224,19 @@ export function ChestertonsRequestsView({
           </div>
         </div>
       </div>
+
+      {!persistence.available && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 text-sm text-rose-800 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-200"
+        >
+          <strong className="block font-bold">Salvarea nu este disponibilă</strong>
+          <span>{persistence.reason || 'Baza de date nu este accesibilă.'}</span>
+          <span className="block mt-1 text-xs opacity-80">
+            Lista este afișată doar pentru citire; statusurile și notițele modificate acum nu vor fi păstrate.
+          </span>
+        </div>
+      )}
 
       {/* Dynamic CRM Status Counters Bar */}
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
@@ -249,7 +257,7 @@ export function ChestertonsRequestsView({
             <FileSpreadsheet className="w-4 h-4 text-blue-500" />
           </div>
           <div className="mt-1.5 text-2xl font-bold text-slate-900 dark:text-white">
-            {requestsList.length}
+            {metrics.totalRequests}
           </div>
           <div className="text-[10px] text-slate-400 mt-0.5">Total Înregistrări</div>
         </button>
@@ -381,7 +389,7 @@ export function ChestertonsRequestsView({
               }}
               className="py-1.5 px-3 text-xs font-semibold bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 text-slate-900 dark:text-white cursor-pointer"
             >
-              <option value="ALL">Toate Statusurile CRM ({requestsList.length})</option>
+              <option value="ALL">Toate Statusurile CRM ({metrics.totalRequests})</option>
               {CHESTERTONS_CRM_STATUSES.map((st) => (
                 <option key={st.value} value={st.value}>
                   {st.label} ({crmStatusCounts[st.value] || 0})
@@ -420,7 +428,7 @@ export function ChestertonsRequestsView({
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200'
               }`}
             >
-              Apartamente (120)
+              Apartamente ({metrics.apartments})
             </button>
             <button
               type="button"
@@ -434,7 +442,7 @@ export function ChestertonsRequestsView({
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200'
               }`}
             >
-              Case (109)
+              Case ({metrics.houses})
             </button>
           </div>
         </div>
@@ -478,10 +486,10 @@ export function ChestertonsRequestsView({
               <option value="ALL">Toate Sursele Originale ({uniqueSources.length})</option>
               {uniqueSources.map((s) => (
                 <option key={s} value={s}>
-                  {s} ({initialMetrics.sourceBreakdown[s] || 0})
+                  {s} ({metrics.sourceBreakdown[s] || 0})
                 </option>
               ))}
-              <option value="BLANK">Fără sursă specificată ({initialMetrics.sourceBreakdown['Nespecificat'] || 0})</option>
+              <option value="BLANK">Fără sursă specificată ({metrics.sourceBreakdown['Nespecificat'] || 0})</option>
             </select>
           </div>
 
@@ -498,7 +506,7 @@ export function ChestertonsRequestsView({
               <option value="ALL">Toți Agenții ({uniqueAgents.length})</option>
               {uniqueAgents.map((ag) => (
                 <option key={ag} value={ag}>
-                  {ag} ({initialMetrics.agentBreakdown[ag] || 0})
+                  {ag} ({metrics.agentBreakdown[ag] || 0})
                 </option>
               ))}
             </select>
@@ -530,7 +538,8 @@ export function ChestertonsRequestsView({
         {/* Results summary counter */}
         <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 pt-1">
           <div>
-            Afișare <strong>{paginatedRequests.length}</strong> din <strong>{filteredRequests.length}</strong> cereri filtrate (Total: {requestsList.length})
+            Afișare <strong>{paginatedRequests.length}</strong> pe pagină din <strong>{totalFiltered}</strong> cereri filtrate (Total DB: {metrics.totalRequests})
+            {isLoading && <span className="ml-2 text-blue-600 font-medium">Se actualizează...</span>}
           </div>
           {(selectedCrmStatus !== 'ALL' || selectedSourceStatusTab !== 'ALL' || selectedTypeTab !== 'ALL' || selectedSursa !== 'ALL' || selectedAgent !== 'ALL' || search) && (
             <button
@@ -674,13 +683,21 @@ export function ChestertonsRequestsView({
                       </td>
 
                       {/* Col 4: Inline Quick Note */}
-                      <td className="py-3.5 px-4 align-top whitespace-nowrap">
+                      <td className="py-3.5 px-4 align-top">
                         <ChestertonsQuickNotePopover
                           requestId={req.import_source_id}
                           onNoteSaved={(noteText) =>
                             handleQuickNoteSaved(req.import_source_id, noteText)
                           }
                         />
+                        {req.latest_note && (
+                          <p
+                            className="mt-1 max-w-[200px] text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2"
+                            title={req.latest_note}
+                          >
+                            {req.latest_note}
+                          </p>
+                        )}
                       </td>
 
                       {/* Col 5: Lead Type & Criteria */}
@@ -795,10 +812,25 @@ export function ChestertonsRequestsView({
         )}
 
         {/* Pagination Footer */}
-        {totalPages > 1 && (
+        {(totalPages > 1 || totalFiltered > 25) && (
           <div className="p-4 bg-slate-50/60 dark:bg-slate-800/40 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3">
-            <div className="text-xs text-slate-500">
-              Pagina <strong>{page}</strong> din <strong>{totalPages}</strong> ({filteredRequests.length} cereri)
+            <div className="flex items-center gap-3 text-xs text-slate-500">
+              <span>
+                Pagina <strong>{page}</strong> din <strong>{totalPages}</strong> ({totalFiltered} cereri)
+              </span>
+              <select
+                aria-label="Cereri pe pagină"
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value))
+                  setPage(1)
+                }}
+                className="py-1 px-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-300"
+              >
+                <option value={25}>25 / pagină</option>
+                <option value={50}>50 / pagină</option>
+                <option value={100}>100 / pagină</option>
+              </select>
             </div>
             <div className="flex items-center gap-2">
               <button
