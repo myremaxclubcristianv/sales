@@ -304,13 +304,264 @@ export async function getInsuranceClients(filters?: InsuranceFilterParams): Prom
       return { clients: items, totalCount: items.length }
     }
   } catch {
-    // Fallback to verified local dataset if DB table not yet created
+    // Fallback to verified local dataset + CRM public tables if isolated table not yet created
   }
 
-  // Fallback to verified dataset
-  let items = buildVerifiedDatasetItems()
-  items = filterClientItems(items, filters) as InsuranceClientDetailItem[]
+  let supabaseClient: Awaited<ReturnType<typeof createServerClient>> | undefined
+  try {
+    supabaseClient = await createServerClient()
+  } catch {
+    // No request context (e.g., unit tests without Next.js cookies)
+  }
+
+  let items: InsuranceClientListItem[] = await loadFallbackInsuranceClients(supabaseClient)
+  items = filterClientItems(items, filters)
   return { clients: items, totalCount: items.length }
+}
+
+interface RawCrmClientRow {
+  id: string
+  first_name: string | null
+  last_name: string | null
+  phone: string | null
+  email: string | null
+  status: string | null
+  lead_source: string | null
+  personal_notes: string | null
+  created_at: string | null
+}
+
+interface RawCrmPolicyRow {
+  id: string
+  client_id: string
+  policy_number: string | null
+  product: string | null
+  insurer: string | null
+  premium: number | string | null
+  currency: string | null
+  start_date: string | null
+  expiry_date: string
+  issue_date: string | null
+  commission: number | string | null
+  status: string | null
+  notes: string | null
+  details: Record<string, unknown> | string | null
+  created_at: string | null
+  client: RawCrmClientRow | RawCrmClientRow[] | null
+}
+
+function getNormalizedNameKeys(firstName?: string | null, lastName?: string | null, fullName?: string | null): string[] {
+  const raw = (fullName || [firstName, lastName].filter(Boolean).join(' ')).trim().toLowerCase().replace(/\s+/g, ' ')
+  if (!raw) return []
+  const sorted = raw.split(' ').sort().join(' ')
+  return sorted !== raw ? [raw, sorted] : [raw]
+}
+
+function recomputeClientPolicySummary(client: InsuranceClientDetailItem): void {
+  const policies = client.policies || []
+  const expiryDates = policies.map((p) => p.expiry_date).filter(Boolean).sort()
+  let totalRon = 0
+  let hasExpired = false
+  let hasUrgent = false
+
+  for (const p of policies) {
+    const exp = calculateExpiration(p.expiry_date)
+    if (exp.isExpired) hasExpired = true
+    if (exp.isUrgent) hasUrgent = true
+    if (p.premium_currency === 'RON' && p.premium_amount) {
+      totalRon += Number(p.premium_amount)
+    } else if (p.premium_currency === 'EUR' && p.premium_amount) {
+      totalRon += Number(p.premium_amount) * 5.0
+    }
+  }
+
+  client.policies_count = policies.length
+  client.policy_types = Array.from(new Set(policies.map((p) => p.policy_type)))
+  client.earliest_expiry_date = expiryDates[0] || null
+  client.latest_expiry_date = expiryDates[expiryDates.length - 1] || null
+  client.total_premium_ron = totalRon
+  client.has_expired_policies = hasExpired
+  client.has_urgent_expirations = hasUrgent
+}
+
+export async function mergeCrmInsuranceClients(
+  supabase: Pick<Awaited<ReturnType<typeof createServerClient>>, 'from'>,
+  baseItems: InsuranceClientDetailItem[]
+): Promise<InsuranceClientDetailItem[]> {
+  const merged: InsuranceClientDetailItem[] = baseItems.map((item) => ({
+    ...item,
+    policies: [...(item.policies || [])],
+    notes_list: [...(item.notes_list || [])],
+    activities: [...(item.activities || [])],
+  }))
+
+  const byId = new Map<string, InsuranceClientDetailItem>()
+  const byNameKey = new Map<string, InsuranceClientDetailItem>()
+
+  const registerClient = (item: InsuranceClientDetailItem) => {
+    byId.set(item.id, item)
+    if (item.import_source_id) byId.set(item.import_source_id, item)
+    for (const key of getNormalizedNameKeys(null, null, item.full_name)) {
+      if (!byNameKey.has(key)) byNameKey.set(key, item)
+    }
+  }
+
+  merged.forEach(registerClient)
+
+  const ensureClientItem = (c: RawCrmClientRow): InsuranceClientDetailItem => {
+    const existingById = byId.get(c.id)
+    if (existingById) return existingById
+
+    const fullName = [c.first_name, c.last_name].filter(Boolean).join(' ').trim() || 'Client'
+    for (const key of getNormalizedNameKeys(c.first_name, c.last_name, fullName)) {
+      const existingByName = byNameKey.get(key)
+      if (existingByName) {
+        byId.set(c.id, existingByName)
+        return existingByName
+      }
+    }
+
+    const createdAt = c.created_at || new Date().toISOString()
+    const newItem: InsuranceClientDetailItem = {
+      id: c.id,
+      import_source_id: c.id,
+      full_name: fullName,
+      phone: c.phone || null,
+      canonical_phone: c.phone || null,
+      email: c.email || null,
+      cnp: null,
+      address: null,
+      status: c.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
+      source: c.lead_source || 'CRM',
+      last_interaction: createdAt,
+      notes: c.personal_notes || null,
+      source_data: { source: 'public.clients', lead_source: c.lead_source },
+      created_at: createdAt,
+      policies_count: 0,
+      policy_types: [],
+      earliest_expiry_date: null,
+      latest_expiry_date: null,
+      total_premium_ron: 0,
+      has_expired_policies: false,
+      has_urgent_expirations: false,
+      policies: [],
+      notes_list: c.personal_notes
+        ? [{ id: `crm-note-${c.id}`, content: c.personal_notes, created_at: createdAt, created_by: 'CRM' }]
+        : [],
+      activities: [],
+    }
+
+    merged.push(newItem)
+    registerClient(newItem)
+    return newItem
+  }
+
+  try {
+    const { data: crmPolicies } = await supabase
+      .from('insurance_policies')
+      .select(`
+        id, client_id, policy_number, product, insurer, premium, currency,
+        start_date, expiry_date, issue_date, commission, status, notes, details, created_at,
+        client:clients!insurance_policies_client_id_fkey(
+          id, first_name, last_name, phone, email, status, lead_source, personal_notes, created_at
+        )
+      `)
+      .order('expiry_date', { ascending: true })
+
+    if (Array.isArray(crmPolicies)) {
+      for (const row of crmPolicies as unknown as RawCrmPolicyRow[]) {
+        const clientRow = Array.isArray(row.client) ? row.client[0] : row.client
+        if (!clientRow) continue
+
+        const targetClient = ensureClientItem(clientRow)
+        const alreadyHasPolicy = targetClient.policies.some(
+          (p) => p.id === row.id || (row.policy_number && p.policy_number === row.policy_number)
+        )
+        if (alreadyHasPolicy) continue
+
+        const exp = calculateExpiration(row.expiry_date)
+        const mappedStatus: InsurancePolicyItem['status'] =
+          row.status === 'CANCELLED'
+            ? 'CANCELLED'
+            : exp.isExpired
+              ? 'EXPIRED'
+              : exp.isUrgent
+                ? 'EXPIRING_SOON'
+                : (row.status as InsurancePolicyItem['status']) || 'ACTIVE'
+
+        const detailsObj =
+          row.details && typeof row.details === 'object' && !Array.isArray(row.details)
+            ? (row.details as Record<string, unknown>)
+            : null
+
+        const mappedPolicy: InsurancePolicyItem = {
+          id: row.id,
+          insurance_client_id: targetClient.id,
+          import_source_id: row.id,
+          policy_type: row.product || 'OTHER',
+          insurer: row.insurer || null,
+          insurer_raw: row.insurer || null,
+          policy_number: row.policy_number || null,
+          issue_date: row.issue_date || row.start_date || null,
+          expiry_date: row.expiry_date,
+          premium_amount: row.premium !== null && row.premium !== undefined ? Number(row.premium) : null,
+          premium_currency: (row.currency as 'RON' | 'EUR' | 'USD') || 'RON',
+          commission_amount: row.commission !== null && row.commission !== undefined ? Number(row.commission) : null,
+          commission_rate: null,
+          status: mappedStatus,
+          vin: detailsObj && typeof detailsObj.vin === 'string' ? detailsObj.vin : null,
+          vehicle_registration:
+            detailsObj && typeof detailsObj.vehicle_registration === 'string' ? detailsObj.vehicle_registration : null,
+          property_details:
+            detailsObj && typeof detailsObj.property_details === 'string' ? detailsObj.property_details : null,
+          details: typeof row.details === 'string' ? row.details : null,
+          notes: row.notes || null,
+          source_data: {
+            source: 'public.insurance_policies',
+            operational_status: row.status,
+          },
+          created_at: row.created_at || new Date().toISOString(),
+          client: {
+            id: targetClient.id,
+            full_name: targetClient.full_name,
+            phone: targetClient.phone,
+            email: targetClient.email,
+          },
+        }
+
+        targetClient.policies.push(mappedPolicy)
+        recomputeClientPolicySummary(targetClient)
+      }
+    }
+  } catch {
+    // Preserve base verified dataset if public.insurance_policies query fails
+  }
+
+  try {
+    const { data: crmClients } = await supabase
+      .from('clients')
+      .select('id, first_name, last_name, phone, email, status, lead_source, personal_notes, created_at')
+      .eq('lead_source', 'GENERALI_CRM')
+      .order('created_at', { ascending: false })
+
+    if (Array.isArray(crmClients)) {
+      for (const clientRow of crmClients as unknown as RawCrmClientRow[]) {
+        ensureClientItem(clientRow)
+      }
+    }
+  } catch {
+    // Preserve merged items if public.clients query fails
+  }
+
+  return merged
+}
+
+async function loadFallbackInsuranceClients(
+  supabase?: Awaited<ReturnType<typeof createServerClient>>
+): Promise<InsuranceClientDetailItem[]> {
+  const baseItems = buildVerifiedDatasetItems()
+  if (!supabase) return baseItems
+  return mergeCrmInsuranceClients(supabase, baseItems)
 }
 
 function filterClientItems<T extends InsuranceClientListItem>(items: T[], filters?: InsuranceFilterParams): T[] {
@@ -429,10 +680,17 @@ export async function getInsuranceClientById(id: string): Promise<InsuranceClien
       }
     }
   } catch {
-    // Fallback to verified dataset
+    // Fallback to verified dataset + CRM public tables
   }
 
-  const items = buildVerifiedDatasetItems()
+  let supabaseClient: Awaited<ReturnType<typeof createServerClient>> | undefined
+  try {
+    supabaseClient = await createServerClient()
+  } catch {
+    // No request context
+  }
+
+  const items = await loadFallbackInsuranceClients(supabaseClient)
   const found = items.find((c) => c.id === id || c.import_source_id === id || c.id === `verified-${id}`)
   return found || null
 }
